@@ -19,8 +19,8 @@
     "prettier": "^3.3.0"
   },
   "engines": {
-    "node": ">=20",
-    "pnpm": ">=9"
+    "node": ">=22",
+    "pnpm": ">=11"
   },
   "packageManager": "pnpm@11.22.0"
 }
