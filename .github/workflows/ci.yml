@@ -1,4 +1,4 @@
-name: CI
+name: Wyrd CI
 
 on:
   push:
