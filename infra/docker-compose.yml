@@ -1,57 +1,80 @@
+# Wyrd — local development infrastructure
+# ─────────────────────────────────────────────────────────────────────────────
+# Brings up the two required services (Postgres + NATS JetStream).
+#
+# Usage:
+#   pnpm infra:up        start in background
+#   pnpm infra:down      stop and remove containers
+#   pnpm infra:logs      tail all service logs
+#
+# Prometheus and Grafana are scaffolded below but commented out.
+# Uncomment for Phase 3 observability work.
+# ─────────────────────────────────────────────────────────────────────────────
+
 services:
+
+  # ── Urðr: PostgreSQL event store ──────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-skein}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skein_dev}
-      POSTGRES_DB: ${POSTGRES_DB:-skein}
+      POSTGRES_USER: ${POSTGRES_USER:-wyrd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wyrd_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-wyrd}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skein} -d ${POSTGRES_DB:-skein}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wyrd} -d ${POSTGRES_DB:-wyrd}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  # ── Skuld/Verðandi: NATS JetStream message bus ────────────────────────────
   nats:
     image: nats:2.10-alpine
     restart: unless-stopped
+    # -js  enables JetStream (required for durable streams on wyrd.tasks / wyrd.results)
+    # -m   enables the HTTP monitoring endpoint on port 8222
     command: ["-js", "-m", "8222"]
     ports:
-      - "4222:4222"   # client
-      - "8222:8222"   # monitoring
+      - "4222:4222"   # client connections
+      - "8222:8222"   # monitoring / healthcheck endpoint
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz | grep -q ok"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  prometheus:
-    image: prom/prometheus:v2.53.0
-    restart: unless-stopped
-    volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
-    depends_on:
-      - nats
+  # ── Phase 3: Observability ────────────────────────────────────────────────
+  # Uncomment the services below when working on the Prometheus/Grafana stack.
+  # They depend on the orchestrator exposing a /metrics endpoint (Phase 3).
 
-  grafana:
-    image: grafana/grafana:11.1.0
-    restart: unless-stopped
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
-    volumes:
-      - grafana_data:/var/lib/grafana
-      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
-    ports:
-      - "${GRAFANA_PORT:-3001}:3000"
-    depends_on:
-      - prometheus
+  # prometheus:
+  #   image: prom/prometheus:v2.53.0
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  #   ports:
+  #     - "${PROMETHEUS_PORT:-9090}:9090"
+  #   depends_on:
+  #     nats:
+  #       condition: service_healthy
+
+  # grafana:
+  #   image: grafana/grafana:11.1.0
+  #   restart: unless-stopped
+  #   environment:
+  #     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+  #   volumes:
+  #     - grafana_data:/var/lib/grafana
+  #     - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+  #   ports:
+  #     - "${GRAFANA_PORT:-3001}:3000"
+  #   depends_on:
+  #     - prometheus
 
 volumes:
   postgres_data:
-  grafana_data:
+  # grafana_data:   # uncomment with Phase 3 services above
