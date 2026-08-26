@@ -4,6 +4,21 @@ All notable changes to **Wyrd** are documented here.
 
 ---
 
+## [0.3.0] — 2026-08-25
+
+### Features
+- `POST /workflows` — submit a DAG for execution; validates the task graph, runs critical-path analysis, and persists a `TaskCreatedEvent` per task to the Urðr event store
+- `apps/orchestrator/src/dag/critical-path.ts` — O(V+E) longest-path DP over a topological sort; returns `{ path, totalDurationMs, earliestStart }` (implements ADR-0005)
+- `apps/orchestrator/src/db/client.ts` — singleton `pg.Pool` wrapper with `query<T>()` and `closePool()` helpers
+
+### Database
+- `apps/orchestrator/src/db/migrations/001_create_events_table.sql` — Urðr event store table with JSONB payload column and three indexes (`workflow_id`, `task_id`, `event_type`)
+
+### Tests
+- 12 unit tests for `computeCriticalPath`: empty graph, single node, linear chain, diamond (equal/unequal branches), parallel chains, EST values, missing durations, wide fan-in, cycle detection, self-loop, unknown dependency
+
+---
+
 ## [0.2.0] — 2026-08-24
 
 ### Refactor

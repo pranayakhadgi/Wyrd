@@ -1,10 +1,14 @@
 import express, { type Express } from "express";
 import { checkDb } from "./health/db.js";
 import { checkNats } from "./health/nats.js";
+import { workflowsRouter } from "./routes/workflows.js";
 
 export const app: Express = express();
 
 app.use(express.json());
+
+// ── API routes ────────────────────────────────────────────────────────────────
+app.use("/workflows", workflowsRouter);
 
 // Basic liveness — no external deps
 app.get("/healthz", (_req, res) => {

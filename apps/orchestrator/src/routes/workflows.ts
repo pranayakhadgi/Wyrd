@@ -1,0 +1,132 @@
+/**
+ * POST /workflows — submit a DAG workflow for execution
+ *
+ * Phase 1 stub: validates the request body, runs critical-path analysis,
+ * and persists a TaskCreatedEvent for each task to the Urðr event store.
+ *
+ * Phase 2 TODO:
+ *   - Publish ready tasks to NATS JetStream (wyrd.tasks)
+ *   - Return a WebSocket subscription URL for live status updates
+ *   - Add idempotency key support (Idempotency-Key header)
+ */
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { query } from "../db/client.js";
+import { computeCriticalPath } from "../dag/critical-path.js";
+
+export const workflowsRouter = Router();
+
+// ── Request schema ────────────────────────────────────────────────────────────
+
+const TaskInputSchema = z.object({
+  /** Caller-supplied stable ID (e.g. "fetch-data", "transform-csv") */
+  id: z.string().min(1).max(128),
+  /** Human-readable label shown in the visualizer */
+  name: z.string().min(1).max(256),
+  /** IDs of tasks that must complete before this one can start */
+  dependsOn: z.array(z.string()).default([]),
+  /** Estimated execution duration in milliseconds — used for critical-path */
+  estimatedDurationMs: z.number().int().nonneg().optional(),
+  /** Routing hint: which worker pool should handle this task */
+  workerHint: z.enum(["node", "go", "any"]).default("any"),
+});
+
+const CreateWorkflowSchema = z.object({
+  /** Optional caller-supplied name for display purposes */
+  name: z.string().min(1).max(256).optional(),
+  /** The task DAG — at least one node required */
+  tasks: z.array(TaskInputSchema).min(1),
+});
+
+export type CreateWorkflowInput = z.infer<typeof CreateWorkflowSchema>;
+
+// ── Route ─────────────────────────────────────────────────────────────────────
+
+/**
+ * POST /workflows
+ *
+ * Body: CreateWorkflowInput (JSON)
+ *
+ * Success 201:
+ *   {
+ *     workflowId: string,
+ *     taskCount: number,
+ *     criticalPath: { path: string[], totalDurationMs: number }
+ *   }
+ *
+ * Error 400: validation failure or invalid DAG (cycle / unknown dependency)
+ * Error 500: unexpected server error
+ */
+workflowsRouter.post(
+  "/",
+  async (req: Request, res: Response): Promise<void> => {
+    // ── 1. Parse & validate ─────────────────────────────────────────────────
+    const parsed = CreateWorkflowSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Invalid request body",
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const { name, tasks } = parsed.data;
+    const workflowId = randomUUID();
+    const now = new Date().toISOString();
+
+    // ── 2. Critical-path analysis (pure, no DB) ─────────────────────────────
+    let criticalPath: { path: string[]; totalDurationMs: number };
+    try {
+      const cp = computeCriticalPath(tasks);
+      criticalPath = { path: cp.path, totalDurationMs: cp.totalDurationMs };
+    } catch (err) {
+      // CyclicDagError and UnknownDependencyError are client errors
+      if (
+        err instanceof Error &&
+        (err.name === "CyclicDagError" || err.name === "UnknownDependencyError")
+      ) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      throw err; // unexpected — let the error handler deal with it
+    }
+
+    // ── 3. Persist TaskCreatedEvent for each task ───────────────────────────
+    try {
+      for (const task of tasks) {
+        const payload = {
+          type: "TaskCreatedEvent" as const,
+          occurredAt: now,
+          workflowId,
+          taskId: task.id,
+          name: task.name,
+          dependsOn: task.dependsOn,
+          workerHint: task.workerHint,
+          ...(task.estimatedDurationMs !== undefined && {
+            estimatedDurationMs: task.estimatedDurationMs,
+          }),
+        };
+
+        await query(
+          `INSERT INTO events (event_type, workflow_id, task_id, payload)
+           VALUES ($1, $2, $3, $4)`,
+          ["TaskCreatedEvent", workflowId, task.id, JSON.stringify(payload)]
+        );
+      }
+    } catch (err) {
+      console.error("[workflows] failed to persist events:", err);
+      res.status(500).json({ error: "Failed to persist workflow events" });
+      return;
+    }
+
+    // ── 4. Respond ──────────────────────────────────────────────────────────
+    res.status(201).json({
+      workflowId,
+      name: name ?? null,
+      taskCount: tasks.length,
+      criticalPath,
+      // Phase 2: add { natsStream: "WYRD", subject: "wyrd.tasks" }
+    });
+  }
+);
