@@ -4,6 +4,19 @@ All notable changes to **Wyrd** are documented here.
 
 ---
 
+## [0.3.1] — 2026-08-26
+
+### Fixed
+- Declared missing production deps in `@wyrd/orchestrator`:
+  `pg ^8.12.0`, `zod ^3.23.8` (both imported by new Phase 1 code but absent from package.json)
+- Declared missing dev dep: `@types/pg ^8.11.6`
+- Bumped `@wyrd/orchestrator` version to `0.2.0` to reflect Phase 1 additions
+
+### Docs
+- Added `docs/research-log/week-02.md` — week 02 log with in-progress items and open questions
+
+---
+
 ## [0.3.0] — 2026-08-25
 
 ### Features
