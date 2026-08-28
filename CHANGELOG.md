@@ -4,6 +4,13 @@ All notable changes to **Wyrd** are documented here.
 
 ---
 
+## [0.3.2] — 2026-08-27
+
+### Docs
+- Updated CHANGELOG to reflect latest patch
+
+---
+
 ## [0.3.1] — 2026-08-26
 
 ### Fixed
