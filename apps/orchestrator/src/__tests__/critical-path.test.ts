@@ -42,6 +42,16 @@ describe("computeCriticalPath", () => {
     expect(result.totalDurationMs).toBe(6000);
   });
 
+  it("does not depend on input node order", () => {
+    const result = computeCriticalPath([
+      node("C", 3000, ["B"]),
+      node("A", 1000),
+      node("B", 2000, ["A"]),
+    ]);
+    expect(result.path).toEqual(["A", "B", "C"]);
+    expect(result.totalDurationMs).toBe(6000);
+  });
+
   it("picks the longer branch as the critical path", () => {
     //       A(3s)
     //      /     \

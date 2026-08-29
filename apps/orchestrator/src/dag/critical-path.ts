@@ -104,12 +104,15 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     }
   }
 
-  // Build successor list (for forward traversal) and in-degree map
+  // Successor lists (forward edges) and in-degrees.
+  // Two passes so wiring edges does not depend on input order.
   const successors = new Map<string, string[]>();
   const inDegree = new Map<string, number>();
   for (const n of nodes) {
-    if (!successors.has(n.id)) successors.set(n.id, []);
+    successors.set(n.id, []);
     inDegree.set(n.id, n.dependsOn.length);
+  }
+  for (const n of nodes) {
     for (const dep of n.dependsOn) {
       successors.get(dep)!.push(n.id);
     }
@@ -150,6 +153,8 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
   // prev[id] = predecessor on the longest path leading to `id`
   const prev = new Map<string, string | null>();
 
+  const earliestStart = new Map<string, number>();
+
   for (const id of topoOrder) {
     const node = nodeMap.get(id)!;
     const dur = node.estimatedDurationMs ?? 0;
@@ -159,31 +164,25 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
 
     for (const dep of node.dependsOn) {
       const predFinish = dist.get(dep)!;
-      if (predFinish > maxPredFinish) {
+      // >= so a predecessor that finishes at time 0 still sits on the path
+      if (predFinish >= maxPredFinish) {
         maxPredFinish = predFinish;
         maxPredId = dep;
       }
     }
 
+    earliestStart.set(id, maxPredFinish);
     dist.set(id, maxPredFinish + dur);
     prev.set(id, maxPredId);
   }
 
-  // ── Step 4: earliest-start times ──────────────────────────────────────────
+  // ── Step 4: trace back the critical path ───────────────────────────────────
 
-  const earliestStart = new Map<string, number>();
-  for (const id of topoOrder) {
-    const node = nodeMap.get(id)!;
-    const dur = node.estimatedDurationMs ?? 0;
-    earliestStart.set(id, dist.get(id)! - dur);
-  }
-
-  // ── Step 5: trace back the critical path ───────────────────────────────────
-
-  // Sink = node with the highest finish time
+  // Sink = node with the highest finish time; ties go to the later topo node
+  // so a zero-duration chain still traces back through all tasks.
   let sinkId = topoOrder[0]!;
   for (const id of topoOrder) {
-    if (dist.get(id)! > dist.get(sinkId)!) sinkId = id;
+    if (dist.get(id)! >= dist.get(sinkId)!) sinkId = id;
   }
 
   const path: string[] = [];
