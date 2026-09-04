@@ -28,7 +28,7 @@ export interface DagNode {
  */
 export interface CriticalPathResult {
     path: string[];
-    totalDuration: number;
+    totalDurationMs: number;
     earliestStart: Map<string, number>;
 }
 
@@ -72,10 +72,11 @@ export class UnknownDependencyError extends Error {
 
 export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
 
-    if(nodes.length ==== 0) {
+    // FIX: ==== → === (four equals is not a valid JS operator)
+    if(nodes.length === 0) {
         return {
             path: [],
-            totalDuration: 0,
+            totalDurationMs: 0,
             earliestStart: new Map()
         };
     }
@@ -88,7 +89,8 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     for(const n of nodes) {
         for(const dep of n.dependsOn) {
             if(!nodeMap.has(dep))
-                throw new UnknownDependendencyError(n.id, dep);
+                // FIX: UnknownDependendencyError → UnknownDependencyError (typo: extra 'd')
+                throw new UnknownDependencyError(n.id, dep);
         }
     }
 
@@ -105,7 +107,7 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     }
     for(const n of nodes) {
         for(const dep of n.dependsOn) {
-            successors.get(dep).push(n.id);
+            successors.get(dep)!.push(n.id);
         }
     }
 
@@ -118,10 +120,11 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     if (deg === 0) queue.push(id);
    }
 
-   const  topOrder: string[] - [];
+   // FIX: string[] - [] → string[] = [] (minus sign is not valid array initializer)
+   const topOrder: string[] = [];
    while (queue.length > 0) {
         queue.sort();
-        const current = queue.shift();
+        const current = queue.shift()!;
         topOrder.push(current);
         
         for(const succ of successors.get(current) ?? []){
@@ -143,10 +146,11 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     const dist = new Map<string, number>();
     const prev = new Map<string, string | null>();
 
-    const earliestStart = new Map<string,, number>();
+    // FIX: Map<string,, number> → Map<string, number> (double comma is a syntax error)
+    const earliestStart = new Map<string, number>();
     
     for(const id of topOrder) {
-        const node = nodeMap.get(id);
+        const node = nodeMap.get(id)!;
         const dur = node.estimatedDurationMs ?? 0;
 
         let maxPredFinish = 0;
@@ -181,7 +185,8 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
 
     return {
         path, 
-        totalDurationsMs: dist.get(sinkId);
+        // FIX: totalDurationsMs → totalDurationMs (extra 's'; also semicolon → comma in object literal)
+        totalDurationMs: dist.get(sinkId)!,
         earliestStart,
     };
 
