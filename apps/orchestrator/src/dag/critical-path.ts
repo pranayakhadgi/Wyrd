@@ -115,15 +115,17 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     * using Kahn's algorithm 
     * i.e:- topological sort + cycle detection
     */
+   // Sort once at initialization for deterministic topological order.
+   // Sorting inside the loop was O(V² log V) — the algorithm is O(V + E).
    const queue : string[] = [];
    for(const [id, deg] of inDegree) {
     if (deg === 0) queue.push(id);
    }
+   queue.sort();
 
    // FIX: string[] - [] → string[] = [] (minus sign is not valid array initializer)
    const topOrder: string[] = [];
    while (queue.length > 0) {
-        queue.sort();
         const current = queue.shift()!;
         topOrder.push(current);
         
@@ -170,9 +172,10 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     }
 
     // trace back the critical path
+    // Use strict > so the first maximum wins on ties (deterministic output).
     let sinkId = topOrder[0]!;
     for (const id of topOrder) {
-        if(dist.get(id)! >= dist.get(sinkId)!)
+        if(dist.get(id)! > dist.get(sinkId)!)
             sinkId = id; 
     }
 
