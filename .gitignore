@@ -2,6 +2,15 @@
 node_modules/
 .pnpm-store/
 
+# This repo is pnpm-only — a stray npm/yarn lockfile breaks `pnpm install --frozen-lockfile` in CI
+package-lock.json
+yarn.lock
+
+# Private notes, kept outside version control (see ~/wyrd-private)
+docs/devlog/
+docs/research-log/
+context.md
+
 # Build output
 dist/
 build/
