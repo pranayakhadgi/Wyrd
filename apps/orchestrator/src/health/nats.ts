@@ -14,8 +14,8 @@ export async function checkNats(): Promise<"up" | "down"> {
     const { connect } = natsModule;
     const nc = await connect({ servers: url, timeout: 3000 });
     // Verify JetStream is available
-    const js = nc.jetstream();
-    await js.info("WYRD").catch(() => {
+    const jsm = await nc.jetstreamManager();
+    await jsm.streams.info("WYRD").catch(() => {
       // Stream may not exist yet — that's fine, the server is reachable
     });
     await nc.drain();

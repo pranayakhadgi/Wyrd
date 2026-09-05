@@ -1,21 +1,25 @@
 /**
  * POST /workflows — submit a DAG workflow for execution
  *
- * Phase 1 stub: validates the request body, runs critical-path analysis,
- * and persists a TaskCreatedEvent for each task to the Urðr event store.
+ * Validates the request body, runs critical-path analysis, persists a
+ * TaskCreatedEvent for each task to the Urðr event store, then publishes
+ * the same event to NATS subject `wyrd.tasks` for the worker pool.
  *
- * Phase 2 TODO:
- *   - Publish ready tasks to NATS JetStream (wyrd.tasks)
+ * Remaining Phase 2 TODO:
  *   - Return a WebSocket subscription URL for live status updates
  *   - Add idempotency key support (Idempotency-Key header)
  */
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { TaskCreatedEventSchema } from "@wyrd/event-schemas";
 import { query } from "../db/client.js";
+import { publish } from "../nats/client.js";
 import { computeCriticalPath } from "../dag/critical-path.js";
 
-export const workflowsRouter = Router();
+const TASKS_SUBJECT = "wyrd.tasks";
+
+export const workflowsRouter: Router = Router();
 
 // ── Request schema ────────────────────────────────────────────────────────────
 
@@ -27,7 +31,7 @@ const TaskInputSchema = z.object({
   /** IDs of tasks that must complete before this one can start */
   dependsOn: z.array(z.string()).default([]),
   /** Estimated execution duration in milliseconds — used for critical-path */
-  estimatedDurationMs: z.number().int().nonneg().optional(),
+  estimatedDurationMs: z.number().int().nonnegative(),
   /** Routing hint: which worker pool should handle this task */
   workerHint: z.enum(["node", "go", "any"]).default("any"),
 });
@@ -92,27 +96,39 @@ workflowsRouter.post(
       throw err; // unexpected — let the error handler deal with it
     }
 
-    // ── 3. Persist TaskCreatedEvent for each task ───────────────────────────
+    // ── 3. Persist TaskCreatedEvent for each task, then publish to NATS ─────
     try {
       for (const task of tasks) {
-        const payload = {
-          type: "TaskCreatedEvent" as const,
+        const event = TaskCreatedEventSchema.parse({
+          type: "TaskCreatedEvent",
           occurredAt: now,
           workflowId,
           taskId: task.id,
           name: task.name,
           dependsOn: task.dependsOn,
           workerHint: task.workerHint,
-          ...(task.estimatedDurationMs !== undefined && {
-            estimatedDurationMs: task.estimatedDurationMs,
-          }),
-        };
+          estimatedDurationMs: task.estimatedDurationMs,
+        });
 
         await query(
           `INSERT INTO events (event_type, workflow_id, task_id, payload)
            VALUES ($1, $2, $3, $4)`,
-          ["TaskCreatedEvent", workflowId, task.id, JSON.stringify(payload)]
+          ["TaskCreatedEvent", workflowId, task.id, JSON.stringify(event)]
         );
+
+        // Postgres is the source of truth (Urðr) — a publish failure here
+        // shouldn't fail the request, since the event is already durably
+        // persisted. Core NATS is fire-and-forget/at-most-once, same as the
+        // worker subscribers, so a dropped message here is consistent with
+        // the rest of the system's current delivery guarantees.
+        try {
+          await publish(TASKS_SUBJECT, event);
+        } catch (err) {
+          console.error(
+            `[workflows] failed to publish ${event.type} for task "${task.id}":`,
+            err
+          );
+        }
       }
     } catch (err) {
       console.error("[workflows] failed to persist events:", err);
@@ -126,7 +142,6 @@ workflowsRouter.post(
       name: name ?? null,
       taskCount: tasks.length,
       criticalPath,
-      // Phase 2: add { natsStream: "WYRD", subject: "wyrd.tasks" }
     });
   }
 );
