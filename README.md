@@ -40,6 +40,34 @@ Known bugs live in the same place as everything else — the critical-path sink 
 
 ---
 
+## Wyrd Zero
+
+Every gap above has the same root cause: the orchestrator has **no projection**. It has events, an append-only log, and a command side, but no function that folds the log back into "the current state of workflow X" — so it cannot answer *"which tasks have their dependencies satisfied?"*, and dependency gating is impossible until it can.
+
+`apps/wyrd-zero` is that engine, extracted and shrunk until nothing is left but the idea:
+
+```
+an array of events        ← this is Postgres
+a virtual clock           ← this is real time
+a simulated dispatch loop ← this is NATS and the worker pool
+replay + runnable         ← this is the orchestrator
+```
+
+No network, no database, no containers, no async. Four functions, deterministic, milliseconds to run:
+
+```bash
+pnpm --filter @wyrd/wyrd-zero test
+pnpm --filter @wyrd/wyrd-zero start   # runs the diamond graph, prints the log
+```
+
+It exists for two reasons. It isolates the scheduling model from the infrastructure, so the loop can be understood before it is distributed. And it is a **test oracle** — the distributed engine is correct only if it produces the same execution order as Wyrd Zero for the same graph, which turns "does this work?" into an assertion instead of a judgement call.
+
+It is currently **all stubs**. Every function throws, all 31 tests are red, and the tests are the specification for filling them in. The suite is skipped in CI so it doesn't mask real regressions — see [ADR-0007](docs/decisions/0007-reference-implementation-before-distribution.md) for the reasoning and the trade-offs (unbounded worker pool, no failure modelling, two implementations that can drift).
+
+Ordering from here: task payloads → `wyrd.results` → replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
+
+---
+
 ## Architecture
 
 ```
@@ -136,6 +164,7 @@ apps/
   orchestrator/    Express API, critical-path analysis, event store writes, NATS publishing
   worker-node/     TypeScript NATS consumer
   worker-go/       Go NATS consumer
+  wyrd-zero/       Single-file reference implementation — the engine with no infrastructure
 packages/
   event-schemas/   Zod event definitions — the wire contract both workers validate against
 infra/
