@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   TaskCreatedEventSchema,
+  TaskSpecSchema,
   TaskStartedEventSchema,
   TaskCompletedEventSchema,
   TaskFailedEventSchema,
@@ -40,6 +41,72 @@ describe("TaskCreatedEventSchema", () => {
   it("rejects unknown workerHint values", () => {
     const raw = { ...base, type: "TaskCreatedEvent", name: "x", workerHint: "python" };
     const result = TaskCreatedEventSchema.safeParse(raw);
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("TaskSpecSchema", () => {
+  it("parses a spec with a kind and an input", () => {
+    const result = TaskSpecSchema.safeParse({
+      kind: "sleep",
+      input: { ms: 500 },
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("allows input to be omitted — not every handler takes arguments", () => {
+    expect(TaskSpecSchema.safeParse({ kind: "noop" }).success).toBe(true);
+  });
+
+  it("does not constrain the shape of input — handlers own that", () => {
+    for (const input of [42, "text", [1, 2], null, { deep: { nested: true } }]) {
+      expect(TaskSpecSchema.safeParse({ kind: "echo", input }).success).toBe(
+        true
+      );
+    }
+  });
+
+  it("rejects a missing or empty kind", () => {
+    expect(TaskSpecSchema.safeParse({}).success).toBe(false);
+    expect(TaskSpecSchema.safeParse({ kind: "" }).success).toBe(false);
+  });
+});
+
+describe("TaskCreatedEvent spec field", () => {
+  it("accepts a task carrying a spec", () => {
+    const result = TaskCreatedEventSchema.safeParse({
+      ...base,
+      type: "TaskCreatedEvent",
+      name: "hash it",
+      spec: { kind: "hash", input: { text: "hello" } },
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.spec?.kind).toBe("hash");
+    }
+  });
+
+  it("still parses an event written before spec existed", () => {
+    // The event store is append-only: old TaskCreatedEvent rows are replayed
+    // forever, so a missing spec must never fail validation.
+    const result = TaskCreatedEventSchema.safeParse({
+      ...base,
+      type: "TaskCreatedEvent",
+      name: "legacy",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.spec).toBeUndefined();
+    }
+  });
+
+  it("rejects a malformed spec rather than dropping it", () => {
+    const result = TaskCreatedEventSchema.safeParse({
+      ...base,
+      type: "TaskCreatedEvent",
+      name: "broken",
+      spec: { input: { ms: 1 } },
+    });
     expect(result.success).toBe(false);
   });
 });

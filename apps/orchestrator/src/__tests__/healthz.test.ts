@@ -12,15 +12,19 @@ vi.mock("../health/nats.js", () => ({
 import { checkDb } from "../health/db.js";
 import { checkNats } from "../health/nats.js";
 import { app } from "../app.js";
+import pkg from "../../package.json" with { type: "json" };
 
 const mockCheckDb = vi.mocked(checkDb);
 const mockCheckNats = vi.mocked(checkNats);
 
 describe("GET /healthz", () => {
-  it("returns 200 with { status: 'ok', version: '0.1.0' }", async () => {
+  // Asserted against package.json rather than a literal — /healthz derives the
+  // version from package.json, so hardcoding it here just re-breaks the test on
+  // every version bump without catching anything real.
+  it("returns 200 with the package version", async () => {
     const res = await request(app).get("/healthz");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: "ok", version: "0.1.0" });
+    expect(res.body).toEqual({ status: "ok", version: pkg.version });
   });
 });
 

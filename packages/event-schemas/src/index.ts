@@ -10,6 +10,9 @@
  * Event lifecycle:
  *   TaskCreatedEvent  → TaskStartedEvent → TaskCompletedEvent
  *                                        → TaskFailedEvent
+ *
+ * A TaskCreatedEvent carries a `spec` describing the work to perform; workers
+ * dispatch on `spec.kind` against their own handler registry.
  */
 import { z } from "zod";
 
@@ -26,6 +29,31 @@ const BaseEventSchema = z.object({
   /** The unique task identifier within the workflow */
   taskId: z.string().min(1),
 });
+
+// ── TaskSpec ─────────────────────────────────────────────────────────────────
+
+/**
+ * What a task should actually *do*.
+ *
+ * `kind` names a handler that a worker has registered — workers look this up in
+ * their own handler registry and refuse the task if nothing matches. `input` is
+ * whatever that handler needs, and is deliberately unvalidated here: the wire
+ * contract knows which handler to call, and the handler owns the shape of its
+ * own arguments. Validating it centrally would mean this package had to know
+ * every task type in the system, which is exactly the coupling the polyglot
+ * worker pool is meant to avoid.
+ *
+ * @example { kind: "sleep", input: { ms: 500 } }
+ * @example { kind: "hash",  input: { text: "hello" } }
+ */
+export const TaskSpecSchema = z.object({
+  /** Handler name — must match a handler registered by the receiving worker */
+  kind: z.string().min(1),
+  /** Handler-specific arguments; shape is owned by the handler, not this schema */
+  input: z.unknown().optional(),
+});
+
+export type TaskSpec = z.infer<typeof TaskSpecSchema>;
 
 // ── TaskCreatedEvent ─────────────────────────────────────────────────────────
 
@@ -46,6 +74,13 @@ export const TaskCreatedEventSchema = BaseEventSchema.extend({
   workerHint: z.enum(["node", "go", "any"]).default("any"),
   /** Estimated duration in milliseconds (used for critical path computation) */
   estimatedDurationMs: z.number().int().nonnegative().optional(),
+  /**
+   * The work to perform. Optional because the event store already contains
+   * TaskCreatedEvent rows written before this field existed, and replaying an
+   * append-only log means never breaking on an old event. A task with no spec
+   * is unexecutable — workers treat it as an error, not as a no-op.
+   */
+  spec: TaskSpecSchema.optional(),
 });
 
 export type TaskCreatedEvent = z.infer<typeof TaskCreatedEventSchema>;

@@ -24,13 +24,14 @@ The interesting parts of the skeleton exist and work. The loop that would make i
 - Critical-path analysis — longest-path DP over a topological sort, `O(V+E)`, returns the path, total duration, and earliest-start time per task
 - Every task is persisted as a `TaskCreatedEvent` to the Postgres event store, then published to NATS on `wyrd.tasks`
 - Both workers — TypeScript and Go — connect, consume, and validate messages against the shared schema package
+- Tasks carry a `spec: { kind, input }` and both workers execute it against their own handler registry — `noop`, `echo`, `sleep` (I/O-bound), `hash` (CPU-bound), mirrored in TypeScript and Go
 - Health probes for the process, Postgres, and NATS
 
 **Not working yet**
 
 - **Dependencies aren't enforced at dispatch.** Every task in a submitted graph is published at once, whether or not its dependencies are satisfied. The critical path gets computed and then gates nothing. This is the next thing to fix and it's the one that matters most — it's the whole point of a DAG engine.
 - **The loop is open.** Workers consume tasks and log them. Nothing is published back to `wyrd.results`, and the orchestrator doesn't subscribe to it, so a dispatched task is never heard from again.
-- **Tasks carry no work.** A `TaskCreatedEvent` describes a task's name, dependencies, and estimated duration — nothing about what to actually execute. Workers have nothing to run even once the loop closes.
+- **`workerHint` is ignored.** Both workers subscribe to `wyrd.tasks` with no queue group, so every worker receives every task and both execute it. Harmless while workers only logged; now that tasks do real work it means duplicated execution, and it has to be fixed before results flow back.
 - **No read path.** There's no `GET /workflows/:id`, so you can write events but never replay them. Event sourcing without replay is just inserts.
 - **Delivery is at-most-once.** Everything runs on core NATS pub/sub. JetStream is enabled on the broker and the ADRs talk about durable streams, but no stream is provisioned and no consumer is durable. Restart the orchestrator mid-flight and in-flight work is gone.
 - **Nothing is containerized.** No Dockerfiles, so the ECS/Fargate deployment described in ADR-0006 has nothing to deploy.
@@ -64,7 +65,7 @@ It exists for two reasons. It isolates the scheduling model from the infrastruct
 
 It is currently **all stubs**. Every function throws, all 31 tests are red, and the tests are the specification for filling them in. The suite is skipped in CI so it doesn't mask real regressions — see [ADR-0007](docs/decisions/0007-reference-implementation-before-distribution.md) for the reasoning and the trade-offs (unbounded worker pool, no failure modelling, two implementations that can drift).
 
-Ordering from here: task payloads → `wyrd.results` → replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
+Ordering from here: ~~task payloads~~ (done, [ADR-0008](docs/decisions/0008-task-spec-opaque-kind-and-input.md)) → `wyrd.results` → replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
 
 ---
 
@@ -144,14 +145,17 @@ curl -X POST http://localhost:3000/workflows \
   -d '{
     "name": "example",
     "tasks": [
-      { "id": "fetch",     "name": "Fetch data",  "estimatedDurationMs": 3000, "dependsOn": [] },
-      { "id": "transform", "name": "Transform",   "estimatedDurationMs": 5000, "dependsOn": ["fetch"] },
-      { "id": "load",      "name": "Load",        "estimatedDurationMs": 1000, "dependsOn": ["transform"] }
+      { "id": "fetch",     "name": "Fetch data", "estimatedDurationMs": 3000, "dependsOn": [],
+        "spec": { "kind": "sleep", "input": { "ms": 300 } } },
+      { "id": "transform", "name": "Transform",  "estimatedDurationMs": 5000, "dependsOn": ["fetch"],
+        "spec": { "kind": "hash",  "input": { "text": "wyrd", "rounds": 50000 } } },
+      { "id": "load",      "name": "Load",       "estimatedDurationMs": 1000, "dependsOn": ["transform"],
+        "spec": { "kind": "echo",  "input": { "done": true } } }
     ]
   }'
 ```
 
-You'll get back the workflow id and its critical path, see three rows land in the `events` table, and watch the worker log all three messages — all at once, which is exactly the dependency-gating bug described above.
+You'll get back the workflow id and its critical path, see three rows land in the `events` table, and watch the worker actually run all three tasks and log their results — all at once, which is exactly the dependency-gating bug described above. Omit `spec` and a task defaults to `{ kind: "noop" }`, which is enough to exercise topology.
 
 Tear down with `pnpm infra:down`. Tests are `pnpm test`.
 

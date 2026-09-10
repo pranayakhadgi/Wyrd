@@ -5,6 +5,9 @@
  * TaskCreatedEvent for each task to the Urðr event store, then publishes
  * the same event to NATS subject `wyrd.tasks` for the worker pool.
  *
+ * Each task carries a `spec: { kind, input }` naming the work to perform;
+ * workers resolve `kind` against their own handler registry.
+ *
  * Remaining Phase 2 TODO:
  *   - Return a WebSocket subscription URL for live status updates
  *   - Add idempotency key support (Idempotency-Key header)
@@ -12,7 +15,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { TaskCreatedEventSchema } from "@wyrd/event-schemas";
+import { TaskCreatedEventSchema, TaskSpecSchema } from "@wyrd/event-schemas";
 import { query } from "../db/client.js";
 import { publish } from "../nats/client.js";
 import { computeCriticalPath } from "../dag/critical-path.js";
@@ -34,6 +37,13 @@ const TaskInputSchema = z.object({
   estimatedDurationMs: z.number().int().nonnegative(),
   /** Routing hint: which worker pool should handle this task */
   workerHint: z.enum(["node", "go", "any"]).default("any"),
+  /**
+   * The work to perform. Defaults to a no-op so that a caller who only cares
+   * about DAG topology (the common case while the engine is being built) can
+   * still submit a graph — a diamond of noops exercises ordering perfectly
+   * well. Real work is `{ kind: "sleep", input: { ms: 500 } }` and friends.
+   */
+  spec: TaskSpecSchema.default({ kind: "noop" }),
 });
 
 const CreateWorkflowSchema = z.object({
@@ -108,6 +118,7 @@ workflowsRouter.post(
           dependsOn: task.dependsOn,
           workerHint: task.workerHint,
           estimatedDurationMs: task.estimatedDurationMs,
+          spec: task.spec,
         });
 
         await query(
