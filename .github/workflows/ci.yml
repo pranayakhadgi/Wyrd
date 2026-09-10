@@ -60,12 +60,19 @@ jobs:
         with:
           go-version: "1.22"
 
-      # No go.sum is committed yet, so dependency hashes are resolved fresh on
-      # every run and the build is not reproducible. Run `go mod download` and
-      # commit the resulting go.sum to fix that — it needs a local Go toolchain.
-      - name: Download dependencies
+      # No go.sum is committed, so the module cannot be built as checked out.
+      # `go mod tidy` resolves the requirements and writes go.sum; plain
+      # `go mod download` does not, since Go 1.21 stopped having it populate
+      # go.sum for the build list.
+      #
+      # This makes the build non-reproducible — dependency hashes are resolved
+      # fresh on every run, so CI is trusting whatever the proxy serves today
+      # rather than pinning what was reviewed. The fix is to run `go mod tidy`
+      # locally and commit the resulting go.sum, which needs a Go toolchain on
+      # the dev machine; until then this step is a stopgap, not the answer.
+      - name: Resolve dependencies
         working-directory: apps/worker-go
-        run: go mod download
+        run: go mod tidy
 
       - name: Vet
         working-directory: apps/worker-go
