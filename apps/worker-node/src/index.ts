@@ -1,20 +1,29 @@
 /**
  * Wyrd worker-node — Verðandi (TypeScript NATS consumer)
  *
- * Subscribes to `wyrd.tasks`, validates each message against the canonical Wyrd
- * event schema, then executes the work named by `spec.kind` against the local
- * handler registry.
+ * Subscribes to `wyrd.tasks.node` and the shared `wyrd.tasks.any`, validates
+ * each message against the canonical Wyrd event schema, then executes the work
+ * named by `spec.kind` against the local handler registry.
+ *
+ * Both subscriptions join a queue group, so exactly one worker executes each
+ * task no matter how many replicas are running. See subjects.ts in
+ * @wyrd/event-schemas for why.
  *
  * Not yet closed: results are logged, not published. Nothing goes back to
  * `wyrd.results`, so the orchestrator still never hears how a task turned out —
  * that is the next stage, and it is what dependency gating is blocked on.
  */
-import { connect, StringCodec } from "nats";
-import { parseWyrdEvent, type TaskCreatedEvent } from "@wyrd/event-schemas";
+import { connect, StringCodec, type Subscription } from "nats";
+import {
+  parseWyrdEvent,
+  subscribedHints,
+  taskQueueGroup,
+  taskSubject,
+  type TaskCreatedEvent,
+} from "@wyrd/event-schemas";
 import { execute, knownKinds } from "./handlers.js";
 
 const NATS_URL = process.env["NATS_URL"] ?? "nats://localhost:4222";
-const SUBJECT = "wyrd.tasks";
 const WORKER_ID = process.env["WORKER_ID"] ?? `worker-node-${process.pid}`;
 
 /**
@@ -61,18 +70,16 @@ async function handleTask(event: TaskCreatedEvent): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
-  console.log(`[worker-node] connecting to NATS at ${NATS_URL}…`);
-
-  const nc = await connect({ servers: NATS_URL });
-  console.log(`[worker-node] connected as ${WORKER_ID} — subscribing to ${SUBJECT}`);
-
+/**
+ * Drain one subscription, running each task it delivers.
+ *
+ * Tasks are awaited one at a time within a subscription. Across the two
+ * subscriptions they can overlap, so this worker's effective concurrency is 2 —
+ * a consequence of the routing rather than a tuned choice. A real pool size is
+ * a later, measurable decision.
+ */
+async function consume(sub: Subscription, subject: string): Promise<void> {
   const sc = StringCodec();
-  const sub = nc.subscribe(SUBJECT);
-
-  console.log(
-    `[worker-node] waiting for tasks on "${SUBJECT}" — handlers: ${knownKinds().join(", ")}`
-  );
 
   for await (const msg of sub) {
     const raw = sc.decode(msg.data);
@@ -84,7 +91,7 @@ async function main(): Promise<void> {
 
     if (!result.success) {
       console.warn(
-        "[worker-node] received invalid event — schema validation failed:",
+        `[worker-node] invalid event on ${subject} — schema validation failed:`,
         result.error.flatten()
       );
       continue;
@@ -94,22 +101,45 @@ async function main(): Promise<void> {
 
     switch (event.type) {
       case "TaskCreatedEvent":
-        // Awaited deliberately: one task at a time, so the worker has a
-        // concurrency of exactly 1 and the execution order in the log is
-        // readable. A real pool size is a later, measurable decision.
         await handleTask(event);
         break;
 
       default:
-        // wyrd.tasks should only ever carry TaskCreatedEvent. The Started /
-        // Completed / Failed events travel the other way, on wyrd.results.
+        // The task subjects should only ever carry TaskCreatedEvent. The
+        // Started / Completed / Failed events travel the other way, on
+        // wyrd.results.
         console.warn(
-          `[worker-node] unexpected event type on ${SUBJECT}: ${event.type} — ignoring`
+          `[worker-node] unexpected event type on ${subject}: ${event.type} — ignoring`
         );
     }
   }
+}
 
-  console.log("[worker-node] subscription closed — draining connection…");
+async function main(): Promise<void> {
+  console.log(`[worker-node] connecting to NATS at ${NATS_URL}…`);
+
+  const nc = await connect({ servers: NATS_URL });
+
+  // One subscription per hint this runtime serves: "node" for tasks pinned to
+  // this pool, "any" for unpinned ones. The queue group is what stops every
+  // replica from executing the same task.
+  const hints = subscribedHints("node");
+  const subs = hints.map((hint) => {
+    const subject = taskSubject(hint);
+    const queue = taskQueueGroup(hint);
+    console.log(`[worker-node] subscribing to ${subject} (queue "${queue}")`);
+    return { subject, sub: nc.subscribe(subject, { queue }) };
+  });
+
+  console.log(
+    `[worker-node] ${WORKER_ID} waiting for tasks — handlers: ${knownKinds().join(", ")}`
+  );
+
+  // Both loops run until their subscription closes; if either throws, the
+  // process should fail loudly rather than limp along half-subscribed.
+  await Promise.all(subs.map(({ sub, subject }) => consume(sub, subject)));
+
+  console.log("[worker-node] subscriptions closed — draining connection…");
   await nc.drain();
 }
 

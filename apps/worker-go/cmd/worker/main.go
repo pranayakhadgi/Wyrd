@@ -1,8 +1,11 @@
 // Wyrd worker-go — Verðandi (Go NATS consumer)
 //
-// Subscribes to the `wyrd.tasks` NATS subject and executes the work named by
-// spec.kind against the local handler registry (see handlers.go).
+// Subscribes to `wyrd.tasks.go` and the shared `wyrd.tasks.any`, then executes
+// the work named by spec.kind against the local handler registry (handlers.go).
 // This is the CPU-bound worker in the polyglot Verðandi pool.
+//
+// Both subscriptions join a queue group, so exactly one worker executes each
+// task no matter how many replicas are running — see subjects.go for why.
 //
 // Not yet closed: results are logged, not published. Nothing goes back to
 // `wyrd.results`, so the orchestrator still never hears how a task turned out.
@@ -20,8 +23,6 @@ import (
 	nats "github.com/nats-io/nats.go"
 )
 
-const subject = "wyrd.tasks"
-
 // TaskSpec is the work a task carries. Mirrors TaskSpecSchema in
 // packages/event-schemas. Input stays raw so each handler can own its own
 // argument shape.
@@ -30,7 +31,7 @@ type TaskSpec struct {
 	Input json.RawMessage `json:"input"`
 }
 
-// TaskPayload is the shape expected on the wyrd.tasks subject.
+// TaskPayload is the shape expected on the task subjects.
 // Full schema is defined in packages/event-schemas (TypeScript Zod).
 type TaskPayload struct {
 	Type       string    `json:"type"`
@@ -91,34 +92,44 @@ func main() {
 	}
 	defer nc.Drain() //nolint:errcheck
 
-	log.Printf("[worker-go] connected — subscribing to %s", subject)
+	// One subscription per hint this runtime serves: "go" for tasks pinned to
+	// this pool, "any" for unpinned ones. The queue group is what stops every
+	// replica from executing the same task.
+	for _, hint := range subscribedHints() {
+		subject := taskSubject(hint)
+		queue := taskQueueGroup(hint)
 
-	_, err = nc.Subscribe(subject, func(msg *nats.Msg) {
-		var payload TaskPayload
-		if err := json.Unmarshal(msg.Data, &payload); err != nil {
-			log.Printf("[worker-go] received non-JSON message: %s", string(msg.Data))
-			return
+		// subject is declared inside the loop body, so each closure captures its
+		// own copy and logs the subject it actually received on.
+		if _, err := nc.QueueSubscribe(subject, queue, func(msg *nats.Msg) {
+			var payload TaskPayload
+			if err := json.Unmarshal(msg.Data, &payload); err != nil {
+				log.Printf("[worker-go] received non-JSON message: %s", string(msg.Data))
+				return
+			}
+
+			// The task subjects should only ever carry TaskCreatedEvent. The
+			// Started / Completed / Failed events travel the other way, on
+			// wyrd.results.
+			if payload.Type != "TaskCreatedEvent" {
+				log.Printf(
+					"[worker-go] unexpected event type on %s: %q — ignoring",
+					subject, payload.Type,
+				)
+				return
+			}
+
+			handleTask(payload)
+		}); err != nil {
+			log.Fatalf("[worker-go] failed to subscribe to %s: %v", subject, err)
 		}
 
-		// wyrd.tasks should only ever carry TaskCreatedEvent. The Started /
-		// Completed / Failed events travel the other way, on wyrd.results.
-		if payload.Type != "TaskCreatedEvent" {
-			log.Printf(
-				"[worker-go] unexpected event type on %s: %q — ignoring",
-				subject, payload.Type,
-			)
-			return
-		}
-
-		handleTask(payload)
-	})
-	if err != nil {
-		log.Fatalf("[worker-go] failed to subscribe: %v", err)
+		log.Printf("[worker-go] subscribed to %s (queue %q)", subject, queue)
 	}
 
 	log.Printf(
-		"[worker-go] waiting for tasks on %q — handlers: %s",
-		subject, strings.Join(knownKinds(), ", "),
+		"[worker-go] waiting for tasks — handlers: %s",
+		strings.Join(knownKinds(), ", "),
 	)
 
 	// Block until SIGINT or SIGTERM

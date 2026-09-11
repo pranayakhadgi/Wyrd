@@ -16,6 +16,10 @@
  */
 import { z } from "zod";
 
+// The NATS transport contract — subjects and queue groups — is part of the same
+// shared agreement as the event shapes, so it is re-exported from here.
+export * from "./subjects.js";
+
 // ── Base ────────────────────────────────────────────────────────────────────
 
 /**

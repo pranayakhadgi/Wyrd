@@ -6,7 +6,9 @@
  * the same event to NATS subject `wyrd.tasks` for the worker pool.
  *
  * Each task carries a `spec: { kind, input }` naming the work to perform;
- * workers resolve `kind` against their own handler registry.
+ * workers resolve `kind` against their own handler registry. Tasks are
+ * published to the subject for their `workerHint`, and workers subscribe with a
+ * queue group so exactly one worker executes each task.
  *
  * Remaining Phase 2 TODO:
  *   - Return a WebSocket subscription URL for live status updates
@@ -15,12 +17,14 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { TaskCreatedEventSchema, TaskSpecSchema } from "@wyrd/event-schemas";
+import {
+  TaskCreatedEventSchema,
+  TaskSpecSchema,
+  taskSubject,
+} from "@wyrd/event-schemas";
 import { query } from "../db/client.js";
 import { publish } from "../nats/client.js";
 import { computeCriticalPath } from "../dag/critical-path.js";
-
-const TASKS_SUBJECT = "wyrd.tasks";
 
 export const workflowsRouter: Router = Router();
 
@@ -127,13 +131,17 @@ workflowsRouter.post(
           ["TaskCreatedEvent", workflowId, task.id, JSON.stringify(event)]
         );
 
+        // Routed by workerHint: "node" and "go" pin the task to one pool,
+        // "any" goes to a subject both pools share. Every worker subscribes
+        // with a queue group, so exactly one of them executes it.
+        //
         // Postgres is the source of truth (Urðr) — a publish failure here
         // shouldn't fail the request, since the event is already durably
         // persisted. Core NATS is fire-and-forget/at-most-once, same as the
         // worker subscribers, so a dropped message here is consistent with
         // the rest of the system's current delivery guarantees.
         try {
-          await publish(TASKS_SUBJECT, event);
+          await publish(taskSubject(event.workerHint), event);
         } catch (err) {
           console.error(
             `[workflows] failed to publish ${event.type} for task "${task.id}":`,
