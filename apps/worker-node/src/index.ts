@@ -9,9 +9,11 @@
  * task no matter how many replicas are running. See subjects.ts in
  * @wyrd/event-schemas for why.
  *
- * Not yet closed: results are logged, not published. Nothing goes back to
- * `wyrd.results`, so the orchestrator still never hears how a task turned out —
- * that is the next stage, and it is what dependency gating is blocked on.
+ * Outcomes are published back to `wyrd.results` as TaskStartedEvent then
+ * TaskCompletedEvent or TaskFailedEvent — see results.ts. Nothing subscribes to
+ * that subject yet, so the loop is half-closed: the worker now reports what it
+ * did, and the orchestrator still has no projection to fold those reports into.
+ * That projection, and the dependency gating that reads it, are the next stage.
  */
 import { connect, StringCodec, type Subscription } from "nats";
 import {
@@ -22,19 +24,35 @@ import {
   type TaskCreatedEvent,
 } from "@wyrd/event-schemas";
 import { execute, knownKinds } from "./handlers.js";
+import {
+  createResultPublisher,
+  taskCompleted,
+  taskFailed,
+  taskStarted,
+  type PublishResult,
+  type WorkerIdentity,
+} from "./results.js";
 
 const NATS_URL = process.env["NATS_URL"] ?? "nats://localhost:4222";
 const WORKER_ID = process.env["WORKER_ID"] ?? `worker-node-${process.pid}`;
 
+/** Stamped onto every result event this process emits. */
+const IDENTITY: WorkerIdentity = { workerId: WORKER_ID, workerType: "node" };
+
 /**
- * Run one task and log the outcome.
+ * Run one task, report the outcome on `wyrd.results`, and log it locally.
  *
  * Deliberately never throws: a task failing is normal operation, and taking the
- * subscription loop down with it would turn one bad task into an outage. Once
- * `wyrd.results` exists, the two branches here become a TaskCompletedEvent and
- * a TaskFailedEvent respectively.
+ * subscription loop down with it would turn one bad task into an outage. Every
+ * exit from this function publishes exactly one terminal event — completed or
+ * failed — because a task the orchestrator hears nothing about is
+ * indistinguishable from one still running, and would block its dependents
+ * forever once gating exists.
  */
-async function handleTask(event: TaskCreatedEvent): Promise<void> {
+async function handleTask(
+  event: TaskCreatedEvent,
+  publish: PublishResult
+): Promise<void> {
   const label = `${event.workflowId}/${event.taskId}`;
 
   // A task with no spec is unexecutable. Treated as a failure rather than a
@@ -42,15 +60,18 @@ async function handleTask(event: TaskCreatedEvent): Promise<void> {
   // event log, and dependency gating would then unblock tasks whose inputs were
   // never produced.
   if (!event.spec) {
-    console.error(
-      `[worker-node] ${label} "${event.name}" carries no spec — cannot execute. ` +
-        `Submit tasks with spec: { kind, input }; this worker knows ${knownKinds().join(", ")}.`
-    );
+    const message =
+      `task carries no spec — cannot execute. Submit tasks with ` +
+      `spec: { kind, input }; this worker knows ${knownKinds().join(", ")}.`;
+    console.error(`[worker-node] ${label} "${event.name}" ${message}`);
+    publish(taskFailed(event, IDENTITY, message));
     return;
   }
 
   const { kind, input } = event.spec;
   console.log(`[worker-node] ${label} starting — kind="${kind}"`);
+
+  publish(taskStarted(event, IDENTITY));
 
   const startedAt = Date.now();
   try {
@@ -60,13 +81,12 @@ async function handleTask(event: TaskCreatedEvent): Promise<void> {
       `[worker-node] ${label} completed in ${durationMs}ms —`,
       JSON.stringify(result)
     );
-    // TODO (next stage): publish TaskStartedEvent then TaskCompletedEvent
-    //                    to wyrd.results so the orchestrator can gate on it.
+    publish(taskCompleted(event, IDENTITY, durationMs, result));
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[worker-node] ${label} failed after ${durationMs}ms — ${message}`);
-    // TODO (next stage): publish TaskFailedEvent to wyrd.results.
+    publish(taskFailed(event, IDENTITY, message));
   }
 }
 
@@ -78,7 +98,11 @@ async function handleTask(event: TaskCreatedEvent): Promise<void> {
  * a consequence of the routing rather than a tuned choice. A real pool size is
  * a later, measurable decision.
  */
-async function consume(sub: Subscription, subject: string): Promise<void> {
+async function consume(
+  sub: Subscription,
+  subject: string,
+  publish: PublishResult
+): Promise<void> {
   const sc = StringCodec();
 
   for await (const msg of sub) {
@@ -101,7 +125,7 @@ async function consume(sub: Subscription, subject: string): Promise<void> {
 
     switch (event.type) {
       case "TaskCreatedEvent":
-        await handleTask(event);
+        await handleTask(event, publish);
         break;
 
       default:
@@ -120,6 +144,9 @@ async function main(): Promise<void> {
 
   const nc = await connect({ servers: NATS_URL });
 
+  // Results go back out over the same connection the tasks arrive on.
+  const publish = createResultPublisher(nc);
+
   // One subscription per hint this runtime serves: "node" for tasks pinned to
   // this pool, "any" for unpinned ones. The queue group is what stops every
   // replica from executing the same task.
@@ -137,7 +164,7 @@ async function main(): Promise<void> {
 
   // Both loops run until their subscription closes; if either throws, the
   // process should fail loudly rather than limp along half-subscribed.
-  await Promise.all(subs.map(({ sub, subject }) => consume(sub, subject)));
+  await Promise.all(subs.map(({ sub, subject }) => consume(sub, subject, publish)));
 
   console.log("[worker-node] subscriptions closed — draining connection…");
   await nc.drain();

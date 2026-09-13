@@ -7,8 +7,10 @@
 // Both subscriptions join a queue group, so exactly one worker executes each
 // task no matter how many replicas are running — see subjects.go for why.
 //
-// Not yet closed: results are logged, not published. Nothing goes back to
-// `wyrd.results`, so the orchestrator still never hears how a task turned out.
+// Outcomes are published back to `wyrd.results` as TaskStartedEvent then
+// TaskCompletedEvent or TaskFailedEvent — see results.go. Nothing subscribes to
+// that subject yet, so the loop is half-closed: the worker now reports what it
+// did, and the orchestrator still has no projection to fold those reports into.
 package main
 
 import (
@@ -19,6 +21,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	nats "github.com/nats-io/nats.go"
 )
@@ -42,40 +45,57 @@ type TaskPayload struct {
 	Spec       *TaskSpec `json:"spec"`
 }
 
-// handleTask runs one task and logs the outcome. It never panics or exits:
-// a failing task is normal operation, and taking the subscription down with it
-// would turn one bad task into an outage.
-func handleTask(payload TaskPayload) {
+// handleTask runs one task, reports the outcome on wyrd.results, and logs it
+// locally. It never panics or exits: a failing task is normal operation, and
+// taking the subscription down with it would turn one bad task into an outage.
+//
+// Every exit from this function publishes exactly one terminal event —
+// completed or failed — because a task the orchestrator hears nothing about is
+// indistinguishable from one still running, and would block its dependents
+// forever once gating exists.
+func handleTask(payload TaskPayload, pub resultTransport, id workerIdentity) {
 	label := fmt.Sprintf("%s/%s", payload.WorkflowID, payload.TaskID)
+	ref := taskRef{workflowID: payload.WorkflowID, taskID: payload.TaskID}
 
 	// A task with no spec is unexecutable — treated as a failure rather than a
 	// no-op, so the event log never claims work happened that did not.
 	if payload.Spec == nil || payload.Spec.Kind == "" {
-		log.Printf(
-			"[worker-go] %s %q carries no spec — cannot execute. "+
-				"Submit tasks with spec: {kind, input}; this worker knows %s.",
-			label, payload.Name, strings.Join(knownKinds(), ", "),
+		message := fmt.Sprintf(
+			"task carries no spec — cannot execute. Submit tasks with "+
+				"spec: {kind, input}; this worker knows %s.",
+			strings.Join(knownKinds(), ", "),
 		)
+		log.Printf("[worker-go] %s %q %s", label, payload.Name, message)
+		publishResult(pub, newTaskFailed(ref, id, message))
 		return
 	}
 
 	log.Printf("[worker-go] %s starting — kind=%q", label, payload.Spec.Kind)
+	publishResult(pub, newTaskStarted(ref, id))
 
+	startedAt := time.Now()
 	result, err := execute(payload.Spec.Kind, payload.Spec.Input)
+	durationMs := time.Since(startedAt).Milliseconds()
+
 	if err != nil {
-		log.Printf("[worker-go] %s failed — %v", label, err)
-		// TODO (next stage): publish TaskFailedEvent to wyrd.results.
+		log.Printf("[worker-go] %s failed after %dms — %v", label, durationMs, err)
+		publishResult(pub, newTaskFailed(ref, id, err.Error()))
 		return
 	}
 
+	// The work succeeded, so the outcome is a completion regardless of whether
+	// the result travels. A handler returning something unencodable is a bug in
+	// that handler; reporting the task as failed because of it would put a lie
+	// in the event log and block every dependent task.
 	encoded, marshalErr := json.Marshal(result)
 	if marshalErr != nil {
-		log.Printf("[worker-go] %s completed, but result is not encodable — %v", label, marshalErr)
+		log.Printf("[worker-go] %s completed in %dms, but result is not encodable — %v", label, durationMs, marshalErr)
+		publishResult(pub, newTaskCompleted(ref, id, durationMs, nil))
 		return
 	}
-	log.Printf("[worker-go] %s completed — %s", label, string(encoded))
-	// TODO (next stage): publish TaskStartedEvent then TaskCompletedEvent
-	//                    to wyrd.results so the orchestrator can gate on it.
+
+	log.Printf("[worker-go] %s completed in %dms — %s", label, durationMs, string(encoded))
+	publishResult(pub, newTaskCompleted(ref, id, durationMs, encoded))
 }
 
 func main() {
@@ -83,6 +103,12 @@ func main() {
 	if natsURL == "" {
 		natsURL = nats.DefaultURL // nats://localhost:4222
 	}
+
+	workerID := os.Getenv("WORKER_ID")
+	if workerID == "" {
+		workerID = fmt.Sprintf("worker-go-%d", os.Getpid())
+	}
+	identity := workerIdentity{workerID: workerID, workerType: workerRuntime}
 
 	log.Printf("[worker-go] connecting to NATS at %s…", natsURL)
 
@@ -119,7 +145,8 @@ func main() {
 				return
 			}
 
-			handleTask(payload)
+			// Results go back out over the same connection tasks arrive on.
+			handleTask(payload, nc, identity)
 		}); err != nil {
 			log.Fatalf("[worker-go] failed to subscribe to %s: %v", subject, err)
 		}
@@ -128,8 +155,8 @@ func main() {
 	}
 
 	log.Printf(
-		"[worker-go] waiting for tasks — handlers: %s",
-		strings.Join(knownKinds(), ", "),
+		"[worker-go] %s waiting for tasks — handlers: %s",
+		workerID, strings.Join(knownKinds(), ", "),
 	)
 
 	// Block until SIGINT or SIGTERM

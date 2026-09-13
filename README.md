@@ -25,12 +25,13 @@ The interesting parts of the skeleton exist and work. The loop that would make i
 - Every task is persisted as a `TaskCreatedEvent` to the Postgres event store, then published to NATS on the subject for its `workerHint` — `wyrd.tasks.node`, `wyrd.tasks.go`, or the shared `wyrd.tasks.any`
 - Both workers — TypeScript and Go — connect, consume, and validate messages against the shared schema package, subscribing with a queue group so exactly one worker executes each task
 - Tasks carry a `spec: { kind, input }` and both workers execute it against their own handler registry — `noop`, `echo`, `sleep` (I/O-bound), `hash` (CPU-bound), mirrored in TypeScript and Go
+- Both workers publish task outcomes to `wyrd.results` — started, then completed or failed — validated against the shared schema before they go on the wire, with an unexecutable task reported as a failure rather than silently dropped
 - Health probes for the process, Postgres, and NATS
 
 **Not working yet**
 
 - **Dependencies aren't enforced at dispatch.** Every task in a submitted graph is published at once, whether or not its dependencies are satisfied. The critical path gets computed and then gates nothing. This is the next thing to fix and it's the one that matters most — it's the whole point of a DAG engine.
-- **The loop is open.** Workers consume tasks and log them. Nothing is published back to `wyrd.results`, and the orchestrator doesn't subscribe to it, so a dispatched task is never heard from again.
+- **The loop is half-closed.** Workers now report every outcome to `wyrd.results` — a `TaskStartedEvent`, then a `TaskCompletedEvent` or `TaskFailedEvent`. Nothing subscribes to that subject yet. The orchestrator has no projection to fold those events into, so it still cannot answer "which tasks have their dependencies satisfied?", and a dispatched task is still never heard from again.
 - **No read path.** There's no `GET /workflows/:id`, so you can write events but never replay them. Event sourcing without replay is just inserts.
 - **Delivery is at-most-once.** Everything runs on core NATS pub/sub. JetStream is enabled on the broker and the ADRs talk about durable streams, but no stream is provisioned and no consumer is durable. Restart the orchestrator mid-flight and in-flight work is gone. This got sharper with queue-group routing ([ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)): exactly one worker now takes each task, so if it dies mid-task the task is simply gone — there is no longer a second worker accidentally running it too. Publishing to a pool with no worker running also drops the task silently, with no queue depth to notice it by.
 - **Nothing is containerized.** No Dockerfiles, so the ECS/Fargate deployment described in ADR-0006 has nothing to deploy.
@@ -64,7 +65,7 @@ It exists for two reasons. It isolates the scheduling model from the infrastruct
 
 It is currently **all stubs**. Every function throws, all 31 tests are red, and the tests are the specification for filling them in. The suite is skipped in CI so it doesn't mask real regressions — see [ADR-0007](docs/decisions/0007-reference-implementation-before-distribution.md) for the reasoning and the trade-offs (unbounded worker pool, no failure modelling, two implementations that can drift).
 
-Ordering from here: ~~task payloads~~ (done, [ADR-0008](docs/decisions/0008-task-spec-opaque-kind-and-input.md)) → ~~one-worker-per-task routing~~ (done, [ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)) → `wyrd.results` → replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
+Ordering from here: ~~task payloads~~ (done, [ADR-0008](docs/decisions/0008-task-spec-opaque-kind-and-input.md)) → ~~one-worker-per-task routing~~ (done, [ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)) → ~~publishing to `wyrd.results`~~ (done) → consuming it: replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
 
 ---
 
@@ -88,10 +89,10 @@ Ordering from here: ~~task payloads~~ (done, [ADR-0008](docs/decisions/0008-task
  │  (TypeScript)  │    │     (Go)       │
  └────────┬───────┘    └───────┬────────┘
           │                    │
-          └── wyrd.results ────┘        ◄── not built yet
+          └── wyrd.results ────┘        ◄── published, not consumed
                     ╎
-                    ╎  (results would flow back here,
-                    ▼   unlocking downstream tasks)
+                    ╎  (results reach the subject; nothing
+                    ▼   subscribes, so nothing unlocks yet)
              Orchestrator
 ```
 
