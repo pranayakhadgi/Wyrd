@@ -2,21 +2,22 @@
  * Urðr health check — verifies PostgreSQL connectivity.
  * Returns "up" if the database is reachable, "down" otherwise.
  * Never throws — always returns a status string.
+ *
+ * The query goes through the shared pool rather than a connection of its own.
+ * That is both cheaper and a different question: a fresh `pg.Client` per probe
+ * pays a TCP handshake and an auth round trip on every poll, and it answers
+ * "is Postgres up for somebody?" — whereas readiness means "can *this* process
+ * reach Postgres right now", which is exactly what the pool the request path
+ * uses can answer. A pool that is exhausted or holding dead connections is a
+ * genuinely unready orchestrator, and the old probe reported it as healthy.
  */
+import { query } from "../db/client.js";
+
 export async function checkDb(): Promise<"up" | "down"> {
-  const url = process.env["DATABASE_URL"];
-  if (!url) return "down";
-
   try {
-    // Dynamically import pg to avoid requiring it at startup when not configured.
-    // pg is listed as an optional peer dep; if absent the check just returns "down".
-    const { default: pg } = await import("pg").catch(() => ({ default: null }));
-    if (!pg) return "down";
-
-    const client = new pg.Client({ connectionString: url });
-    await client.connect();
-    await client.query("SELECT 1");
-    await client.end();
+    // getPool() throws when DATABASE_URL is unset, which is correctly "down" —
+    // an orchestrator with no configured database is not ready to serve.
+    await query("SELECT 1");
     return "up";
   } catch {
     return "down";

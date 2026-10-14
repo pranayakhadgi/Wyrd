@@ -31,7 +31,7 @@ app.get("/healthz/db", async (_req, res) => {
   });
 });
 
-// NATS JetStream readiness probe
+// NATS readiness probe — core NATS; no JetStream stream is provisioned yet
 app.get("/healthz/nats", async (_req, res) => {
   const nats = await checkNats();
   const status = nats === "up" ? "ok" : "degraded";
