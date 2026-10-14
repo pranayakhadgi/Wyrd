@@ -24,6 +24,7 @@ import {
   type TaskCreatedEvent,
 } from "@wyrd/event-schemas";
 import { execute, knownKinds } from "./handlers.js";
+import { drainOnShutdown } from "./shutdown.js";
 import {
   createResultPublisher,
   taskCompleted,
@@ -144,6 +145,10 @@ async function main(): Promise<void> {
 
   const nc = await connect({ servers: NATS_URL });
 
+  // Installed before the first subscription, so a signal arriving during
+  // startup drains cleanly instead of killing a half-subscribed worker.
+  drainOnShutdown(nc);
+
   // Results go back out over the same connection the tasks arrive on.
   const publish = createResultPublisher(nc);
 
@@ -166,8 +171,17 @@ async function main(): Promise<void> {
   // process should fail loudly rather than limp along half-subscribed.
   await Promise.all(subs.map(({ sub, subject }) => consume(sub, subject, publish)));
 
-  console.log("[worker-node] subscriptions closed — draining connection…");
-  await nc.drain();
+  // The loops end when the subscriptions close, which happens either because
+  // a signal started the drain or because the connection dropped. Waiting on
+  // the close means a result flushed by that drain is not cut short by the
+  // process exiting underneath it.
+  console.log("[worker-node] subscriptions closed — waiting for close…");
+  const closeErr = await nc.closed();
+  if (closeErr) {
+    throw closeErr;
+  }
+
+  console.log("[worker-node] shutdown complete");
 }
 
 main().catch((err: unknown) => {

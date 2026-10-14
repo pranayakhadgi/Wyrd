@@ -1,24 +1,25 @@
 /**
- * Skuld/Verðandi health check — verifies NATS JetStream connectivity.
+ * Skuld health check — verifies NATS connectivity.
  * Returns "up" if NATS is reachable, "down" otherwise.
  * Never throws — always returns a status string.
+ *
+ * Checked over the shared connection the publish path uses, for the same reason
+ * the database probe uses the shared pool: opening a second connection per poll
+ * answers "is the broker up?" when readiness means "can this orchestrator still
+ * dispatch tasks?". The old probe dialled a fresh connection, asked the
+ * JetStream manager for a "WYRD" stream, discarded the answer, and drained —
+ * three round trips to learn less than one `flush` does.
+ *
+ * It no longer claims to probe JetStream, because nothing here uses JetStream:
+ * no stream is provisioned and both workers subscribe with core NATS. Probing
+ * for a stream that is deliberately absent only made the check look stricter
+ * than it was. That becomes a real assertion when durable delivery lands.
  */
+import { ping } from "../nats/client.js";
+
 export async function checkNats(): Promise<"up" | "down"> {
-  const url = process.env["NATS_URL"] ?? "nats://localhost:4222";
-
   try {
-    // Dynamically import nats to avoid requiring it at startup when not configured.
-    const natsModule = await import("nats").catch(() => null);
-    if (!natsModule) return "down";
-
-    const { connect } = natsModule;
-    const nc = await connect({ servers: url, timeout: 3000 });
-    // Verify JetStream is available
-    const jsm = await nc.jetstreamManager();
-    await jsm.streams.info("WYRD").catch(() => {
-      // Stream may not exist yet — that's fine, the server is reachable
-    });
-    await nc.drain();
+    await ping();
     return "up";
   } catch {
     return "down";
