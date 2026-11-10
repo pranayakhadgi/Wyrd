@@ -37,7 +37,7 @@ The interesting parts of the skeleton exist and work. The loop that would make i
 - **Nothing is containerized.** No Dockerfiles, so the ECS/Fargate deployment described in ADR-0006 has nothing to deploy.
 - **Migrations are manual.** There's a `.sql` file and no runner (see quickstart).
 
-Known bugs live in the same place as everything else — the critical-path sink selection picks the wrong node when every task has a zero duration, which is why one test is currently red.
+Known bugs live in the same place as everything else, and the test suite is green.
 
 ---
 
