@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { run, type Task } from "@wyrd/wyrd-zero/dist/wyrd-zero.js";
+import { run, type Task } from "@wyrd/wyrd-zero";
 import { generateLayeredDag } from "../generate.js";
 import {
   ZeroBackend,

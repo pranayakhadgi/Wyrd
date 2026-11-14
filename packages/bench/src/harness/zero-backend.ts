@@ -6,7 +6,7 @@ import {
   type Task,
   type WyrdEvent,
   type Status,
-} from "@wyrd/wyrd-zero/dist/wyrd-zero.js";
+} from "@wyrd/wyrd-zero";
 import type { Backend, TrialResult, TrialSpec } from "./types.js";
 
 const toZeroTasks = (spec: TrialSpec): Task[] =>

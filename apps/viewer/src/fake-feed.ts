@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { generateLayeredDag, median, percentile } from "@wyrd/bench/dist/index.js";
-import { run } from "@wyrd/wyrd-zero/dist/wyrd-zero.js";
+import { run } from "@wyrd/wyrd-zero";
 import { sseFrame, eventsAfter, type ViewerEvent } from "./protocol.js";
 
 function arg(name: string, fallback: string): string {
