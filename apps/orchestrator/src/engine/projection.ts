@@ -36,6 +36,8 @@ export interface TaskState {
   estimatedDurationMs?: number;
   spec?: TaskSpec;
   status: TaskStatus;
+  /** occurredAt of the TaskCreatedEvent, so the event can be rebuilt for (re)publishing. */
+  createdAt: string;
   /** Worker that last started, completed or failed this task. */
   workerId?: string;
   /** Actual duration reported by the worker on completion. */
@@ -104,6 +106,7 @@ export function apply(state: WorkflowState, event: WyrdEvent, index: number): bo
       dependsOn: [...event.dependsOn],
       workerHint: event.workerHint,
       status: "pending",
+      createdAt: event.occurredAt,
     };
     if (event.estimatedDurationMs !== undefined) task.estimatedDurationMs = event.estimatedDurationMs;
     if (event.spec !== undefined) task.spec = event.spec;
