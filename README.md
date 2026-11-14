@@ -35,7 +35,6 @@ The interesting parts of the skeleton exist and work. The loop that would make i
 - **No read path.** There's no `GET /workflows/:id`, so you can write events but never replay them. Event sourcing without replay is just inserts.
 - **Delivery is at-most-once.** Everything runs on core NATS pub/sub. JetStream is enabled on the broker and the ADRs talk about durable streams, but no stream is provisioned and no consumer is durable. Restart the orchestrator mid-flight and in-flight work is gone. This got sharper with queue-group routing ([ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)): exactly one worker now takes each task, so if it dies mid-task the task is simply gone — there is no longer a second worker accidentally running it too. Publishing to a pool with no worker running also drops the task silently, with no queue depth to notice it by.
 - **Nothing is containerized.** No Dockerfiles, so the ECS/Fargate deployment described in ADR-0006 has nothing to deploy.
-- **Migrations are manual.** There's a `.sql` file and no runner (see quickstart).
 
 Known bugs live in the same place as everything else, and the test suite is green.
 
@@ -120,18 +119,13 @@ pnpm infra:up
 docker compose -f infra/docker-compose.yml ps   # both should read "healthy"
 ```
 
-Create the events table. There's no migration runner yet, so apply the SQL by hand — this is required before `POST /workflows` will do anything but 500:
-
-```bash
-docker compose -f infra/docker-compose.yml exec -T postgres \
-  psql -U wyrd -d wyrd < apps/orchestrator/migrations/001_create_events_table.sql
-```
-
-Then run the orchestrator:
+Then run the orchestrator. On start it applies any pending migrations from `apps/orchestrator/migrations/` (recorded in a `schema_migrations` table), and refuses to start — with the reason in its log — if Postgres is unreachable or a migration fails:
 
 ```bash
 pnpm --filter @wyrd/orchestrator dev     # http://localhost:3000
 ```
+
+To apply migrations without starting the server, run `pnpm --filter @wyrd/orchestrator migrate`. Set `MIGRATE_ON_START=false` to skip the on-start step.
 
 In another terminal, start a worker so you can watch tasks arrive:
 
