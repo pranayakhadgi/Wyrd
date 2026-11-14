@@ -3,6 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "./dist/wyrd-zero.js",
+  "types": "./dist/wyrd-zero.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/wyrd-zero.js",
+      "types": "./dist/wyrd-zero.d.ts"
+    },
+    "./fixtures": {
+      "import": "./dist/fixtures.js",
+      "types": "./dist/fixtures.d.ts"
+    }
+  },
   "scripts": {
     "dev": "tsx watch src/run.ts",
     "start": "tsx src/run.ts",
