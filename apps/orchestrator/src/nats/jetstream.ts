@@ -43,6 +43,9 @@ import {
 import {
   RESULTS_SUBJECT,
   parseWyrdEvent,
+  type TaskCompletedEvent,
+  type TaskFailedEvent,
+  type TaskStartedEvent,
   type WyrdEvent,
 } from "@wyrd/event-schemas";
 
@@ -103,17 +106,38 @@ export interface ResultMessage {
   term(reason?: string): void;
 }
 
+// Mirrors the binding contract in team/architect/INTERFACE.md §2
+// (apps/orchestrator/src/engine/types.ts, owned by Urðr). At integration,
+// import ResultEvent / ResultMeta / ResultSink / idempotencyKey from there and
+// delete these local copies; they are structurally identical.
+
+export type ResultEvent =
+  TaskStartedEvent | TaskCompletedEvent | TaskFailedEvent;
+
 export interface ResultMeta {
-  /** `workflowId:taskId:attempt:eventType`; attempt is 1 until retries exist. */
+  /** `workflowId:taskId:attempt:eventType`; attempt is 1 in Phase 1. */
   idempotencyKey: string;
-  /** 1 on first delivery; >1 means JetStream redelivered it (a duplicate). */
+  /** JetStream delivery count; 1 on first delivery, >1 is a redelivery. */
   deliveryCount: number;
-  /** Position in WYRD_RESULTS; useful for logs and the benchmark. */
-  streamSequence: number;
+  /** Position in WYRD_RESULTS, for logs. */
+  streamSeq: number;
 }
 
-/** Injected by the projection owner. Must resolve only after the event is durably stored. */
-export type OnResult = (event: WyrdEvent, meta: ResultMeta) => Promise<void>;
+/**
+ * Implemented by the projection owner. Must resolve only after the event is
+ * durably in Postgres (or found to be a duplicate).
+ */
+export type OnResult = (
+  event: ResultEvent,
+  meta: ResultMeta,
+) => Promise<"applied" | "duplicate">;
+
+/** The ResultSink object from INTERFACE.md, or a bare function. */
+export type ResultHandler = OnResult | { onResult: OnResult };
+
+function toOnResult(h: ResultHandler): OnResult {
+  return typeof h === "function" ? h : (e, m) => h.onResult(e, m);
+}
 
 export type Logger = Pick<Console, "log" | "warn" | "error">;
 
@@ -204,7 +228,10 @@ export async function ensureStreams(
 
 // ── Consuming ────────────────────────────────────────────────────────────────
 
-export function idempotencyKey(event: WyrdEvent, attempt = 1): string {
+export function idempotencyKey(
+  event: Pick<WyrdEvent, "workflowId" | "taskId" | "type">,
+  attempt = 1,
+): string {
   return `${event.workflowId}:${event.taskId}:${attempt}:${event.type}`;
 }
 
@@ -214,13 +241,16 @@ export function nakDelayMs(deliveryCount: number): number {
   return RESULT_NAK_BACKOFF_MS[i] ?? 15_000;
 }
 
-const RESULT_TYPES = new Set<WyrdEvent["type"]>([
-  "TaskStartedEvent",
-  "TaskCompletedEvent",
-  "TaskFailedEvent",
-]);
+function isResultEvent(e: WyrdEvent): e is ResultEvent {
+  return (
+    e.type === "TaskStartedEvent" ||
+    e.type === "TaskCompletedEvent" ||
+    e.type === "TaskFailedEvent"
+  );
+}
 
-export type HandleOutcome = "acked" | "nakked" | "terminated";
+/** "acked" = applied; "duplicate" = acked, but the store already had it. */
+export type HandleOutcome = "acked" | "duplicate" | "nakked" | "terminated";
 
 /** One message: parse, hand to onResult, then ack / nak / term. Never throws. */
 export async function handleResultMessage(
@@ -239,7 +269,7 @@ export async function handleResultMessage(
     return "terminated";
   }
   const event = parsed.event;
-  if (!RESULT_TYPES.has(event.type)) {
+  if (!isResultEvent(event)) {
     log.error(
       `[results] seq ${seq} is a ${event.type}, which never belongs on ${RESULTS_SUBJECT} — terminated`,
     );
@@ -251,7 +281,7 @@ export async function handleResultMessage(
   const meta: ResultMeta = {
     idempotencyKey: idempotencyKey(event),
     deliveryCount,
-    streamSequence: seq,
+    streamSeq: seq,
   };
   if (deliveryCount > 1) {
     log.warn(
@@ -259,8 +289,9 @@ export async function handleResultMessage(
     );
   }
 
+  let outcome: "applied" | "duplicate";
   try {
-    await onResult(event, meta);
+    outcome = await onResult(event, meta);
   } catch (err) {
     const delay = nakDelayMs(deliveryCount);
     log.error(
@@ -272,6 +303,12 @@ export async function handleResultMessage(
     return "nakked";
   }
   msg.ack();
+  if (outcome === "duplicate") {
+    log.warn(
+      `[results] ${meta.idempotencyKey} (seq ${seq}) was already stored — duplicate acked`,
+    );
+    return "duplicate";
+  }
   return "acked";
 }
 
@@ -285,8 +322,8 @@ export async function runResultsLoop(
   messages: AsyncIterable<ResultMessage>,
   onResult: OnResult,
   log: Logger = console,
-): Promise<{ acked: number; nakked: number; terminated: number }> {
-  const counts = { acked: 0, nakked: 0, terminated: 0 };
+): Promise<Record<HandleOutcome, number>> {
+  const counts = { acked: 0, duplicate: 0, nakked: 0, terminated: 0 };
   for await (const msg of messages) {
     const outcome = await handleResultMessage(msg, onResult, log);
     counts[outcome]++;
@@ -306,16 +343,18 @@ export interface ResultsConsumerHandle {
  */
 export async function startResultsConsumer(
   js: JetStreamClient,
-  onResult: OnResult,
+  sink: ResultHandler,
   log: Logger = console,
 ): Promise<ResultsConsumerHandle> {
   const consumer = await js.consumers.get(RESULTS_STREAM, RESULTS_DURABLE);
   const messages = await consumer.consume({ max_messages: 64 });
   log.log(`[results] consuming ${RESULTS_STREAM}/${RESULTS_DURABLE}`);
-  const done = runResultsLoop(messages, onResult, log).catch((err: unknown) => {
-    log.error("[results] consumer loop ended with an error:", err);
-    throw err;
-  });
+  const done = runResultsLoop(messages, toOnResult(sink), log).catch(
+    (err: unknown) => {
+      log.error("[results] consumer loop ended with an error:", err);
+      throw err;
+    },
+  );
   return {
     stop: async () => {
       await messages.close();

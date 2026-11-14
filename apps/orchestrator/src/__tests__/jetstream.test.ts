@@ -185,11 +185,11 @@ describe("handleResultMessage", () => {
     msg.ack = () => void order.push("ack");
     let release!: () => void;
     const onResult: OnResult = () =>
-      new Promise<void>((r) => {
+      new Promise<"applied" | "duplicate">((r) => {
         order.push("onResult started");
         release = () => {
           order.push("onResult resolved");
-          r();
+          r("applied");
         };
       });
 
@@ -202,14 +202,14 @@ describe("handleResultMessage", () => {
   });
 
   it("passes the parsed event and an idempotency key to onResult", async () => {
-    const onResult = vi.fn<OnResult>().mockResolvedValue();
+    const onResult = vi.fn<OnResult>().mockResolvedValue("applied");
     await handleResultMessage(fakeMsg(completed, 1, 42), onResult, silent);
     expect(onResult).toHaveBeenCalledWith(
       expect.objectContaining({ type: "TaskCompletedEvent", taskId: "load" }),
       {
         idempotencyKey: "wf-1:load:1:TaskCompletedEvent",
         deliveryCount: 1,
-        streamSequence: 42,
+        streamSeq: 42,
       },
     );
   });
@@ -255,7 +255,7 @@ describe("handleResultMessage", () => {
     const warn = vi.fn();
     await handleResultMessage(
       fakeMsg(completed, 3),
-      vi.fn<OnResult>().mockResolvedValue(),
+      vi.fn<OnResult>().mockResolvedValue("applied"),
       {
         ...silent,
         warn,
@@ -281,13 +281,19 @@ describe("runResultsLoop", () => {
     const counts = await runResultsLoop(
       messages(),
       async (e, meta) => {
-        seen.push(meta.streamSequence);
+        seen.push(meta.streamSeq);
         if (e.taskId === "boom") throw new Error("x");
+        return e.taskId === "last" ? "duplicate" : "applied";
       },
       silent,
     );
     expect(seen).toEqual([1, 2, 4]);
-    expect(counts).toEqual({ acked: 2, nakked: 1, terminated: 1 });
+    expect(counts).toEqual({
+      acked: 1,
+      duplicate: 1,
+      nakked: 1,
+      terminated: 1,
+    });
   });
 });
 
