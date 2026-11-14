@@ -63,7 +63,7 @@ pnpm --filter @wyrd/wyrd-zero start   # runs the diamond graph, prints the log
 
 It exists for two reasons. It isolates the scheduling model from the infrastructure, so the loop can be understood before it is distributed. And it is a **test oracle** — the distributed engine is correct only if it produces the same execution order as Wyrd Zero for the same graph, which turns "does this work?" into an assertion instead of a judgement call.
 
-It is currently **all stubs**. Every function throws, all 31 tests are red, and the tests are the specification for filling them in. The suite is skipped in CI so it doesn't mask real regressions — see [ADR-0007](docs/decisions/0007-reference-implementation-before-distribution.md) for the reasoning and the trade-offs (unbounded worker pool, no failure modelling, two implementations that can drift).
+It is **implemented**: all 31 tests pass, and the suite runs in CI like every other package (it was skipped there while it was still stubs). The tests remain the specification — see [ADR-0007](docs/decisions/0007-reference-implementation-before-distribution.md) for the reasoning and the trade-offs (unbounded worker pool, no failure modelling, two implementations that can drift).
 
 Ordering from here: ~~task payloads~~ (done, [ADR-0008](docs/decisions/0008-task-spec-opaque-kind-and-input.md)) → ~~one-worker-per-task routing~~ (done, [ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)) → ~~publishing to `wyrd.results`~~ (done) → consuming it: replay and the read path → dependency gating → durable delivery. Gating is the most valuable of those, but it can't come first — nothing currently reports that a task finished, so there's nothing for it to gate on.
 
