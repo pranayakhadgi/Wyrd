@@ -118,6 +118,13 @@ func main() {
 	}
 	defer nc.Drain() //nolint:errcheck
 
+	// Results are published through JetStream and acked as stored (ADR-0011).
+	js, err := nc.JetStream()
+	if err != nil {
+		log.Fatalf("[worker-go] JetStream unavailable: %v", err)
+	}
+	results := jetStreamTransport{js: js}
+
 	// One subscription per hint this runtime serves: "go" for tasks pinned to
 	// this pool, "any" for unpinned ones. The queue group is what stops every
 	// replica from executing the same task.
@@ -146,7 +153,7 @@ func main() {
 			}
 
 			// Results go back out over the same connection tasks arrive on.
-			handleTask(payload, nc, identity)
+			handleTask(payload, results, identity)
 		}); err != nil {
 			log.Fatalf("[worker-go] failed to subscribe to %s: %v", subject, err)
 		}

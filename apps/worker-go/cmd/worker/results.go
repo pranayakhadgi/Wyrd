@@ -15,8 +15,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"time"
+
+	"github.com/nats-io/nats.go"
 )
 
 // isoMillis matches JavaScript's Date.toISOString() — UTC, exactly three
@@ -42,6 +45,7 @@ type taskRef struct {
 // re-marshalling it.
 type resultEvent interface {
 	eventType() string
+	ids() (workflowID, taskID string)
 }
 
 // taskStartedEvent is emitted when this worker claims a task, before the
@@ -55,7 +59,8 @@ type taskStartedEvent struct {
 	WorkerType string `json:"workerType"`
 }
 
-func (e taskStartedEvent) eventType() string { return e.Type }
+func (e taskStartedEvent) eventType() string     { return e.Type }
+func (e taskStartedEvent) ids() (string, string) { return e.WorkflowID, e.TaskID }
 
 // taskCompletedEvent is emitted when a handler returned normally. Mirrors
 // TaskCompletedEventSchema.
@@ -69,7 +74,8 @@ type taskCompletedEvent struct {
 	Result     json.RawMessage `json:"result,omitempty"`
 }
 
-func (e taskCompletedEvent) eventType() string { return e.Type }
+func (e taskCompletedEvent) eventType() string     { return e.Type }
+func (e taskCompletedEvent) ids() (string, string) { return e.WorkflowID, e.TaskID }
 
 // taskFailedEvent is emitted when a task cannot be completed: the handler
 // returned an error, or the task was unexecutable in the first place. Mirrors
@@ -84,7 +90,8 @@ type taskFailedEvent struct {
 	RetryCount   int    `json:"retryCount"`
 }
 
-func (e taskFailedEvent) eventType() string { return e.Type }
+func (e taskFailedEvent) eventType() string     { return e.Type }
+func (e taskFailedEvent) ids() (string, string) { return e.WorkflowID, e.TaskID }
 
 // occurredAt is the wall-clock time the worker observed, not the time the
 // orchestrator receives. The event records when the work happened; the log
@@ -137,18 +144,52 @@ func newTaskFailed(ref taskRef, id workerIdentity, errorMessage string) taskFail
 	}
 }
 
-// resultTransport is the slice of *nats.Conn this file needs, so tests can
-// supply a fake without a broker.
+// resultTransport is the slice of JetStream this file needs, so tests can
+// supply a fake without a broker. msgID becomes the Nats-Msg-Id header.
 type resultTransport interface {
-	Publish(subject string, data []byte) error
+	Publish(subject string, data []byte, msgID string) error
 }
 
-// publishResult sends one result event and never fails the caller.
+// jetStreamTransport publishes through JetStream and waits for the PubAck, so
+// a nil error means the WYRD_RESULTS stream has stored the event (ADR-0011).
+type jetStreamTransport struct {
+	js nats.JetStreamContext
+}
+
+func (t jetStreamTransport) Publish(subject string, data []byte, msgID string) error {
+	ack, err := t.js.Publish(subject, data, nats.MsgId(msgID))
+	if err != nil {
+		return err
+	}
+	if ack.Duplicate {
+		log.Printf("[worker-go] %s was already stored (duplicate)", msgID)
+	}
+	return nil
+}
+
+// resultMsgID mirrors resultMsgId in worker-node: workflowId.taskId.attempt.type.
+// attempt is 1 until orchestrator-driven retries exist.
+func resultMsgID(event resultEvent) string {
+	workflowID, taskID := event.ids()
+	return fmt.Sprintf("%s.%s.1.%s", workflowID, taskID, event.eventType())
+}
+
+// publishRetryDelays mirrors worker-node's DEFAULT_RETRY_DELAYS_MS. Variables,
+// not constants, so tests can shorten them.
+var (
+	publishRetryDelays = []time.Duration{
+		250 * time.Millisecond, 500 * time.Millisecond, time.Second,
+		2 * time.Second, 4 * time.Second,
+	}
+	retrySleep = time.Sleep
+)
+
+// publishResult sends one result event, retrying until the stream acks it,
+// and never fails the caller.
 //
 // The task already ran by the time this is called: losing the report of it is a
-// real loss — under core NATS the event is simply gone — but refusing every
-// task that follows would be a larger one. Durable delivery is what fixes the
-// loss; not crashing is what keeps the worker useful until then.
+// real loss, but refusing every task that follows would be a larger one. After
+// the last retry the loss is logged, naming the event.
 func publishResult(pub resultTransport, event resultEvent) {
 	label := event.eventType()
 
@@ -158,7 +199,22 @@ func publishResult(pub resultTransport, event resultEvent) {
 		return
 	}
 
-	if err := pub.Publish(resultsSubject, payload); err != nil {
-		log.Printf("[worker-go] failed to publish %s — %v", label, err)
+	msgID := resultMsgID(event)
+	for attempt := 0; ; attempt++ {
+		err := pub.Publish(resultsSubject, payload, msgID)
+		if err == nil {
+			return
+		}
+		if attempt >= len(publishRetryDelays) {
+			log.Printf(
+				"[worker-go] failed to publish %s after %d attempts — %v. "+
+					"Is the orchestrator up (it creates the WYRD_RESULTS stream)?",
+				msgID, attempt+1, err,
+			)
+			return
+		}
+		delay := publishRetryDelays[attempt]
+		log.Printf("[worker-go] publish of %s failed (%v); retrying in %s", msgID, err, delay)
+		retrySleep(delay)
 	}
 }

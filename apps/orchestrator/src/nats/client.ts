@@ -14,7 +14,13 @@
  *   import { publish } from "./nats/client.js";
  *   await publish("wyrd.tasks.any", event);
  */
-import { connect, StringCodec, type NatsConnection } from "nats";
+import {
+  connect,
+  StringCodec,
+  type JetStreamClient,
+  type JetStreamManager,
+  type NatsConnection,
+} from "nats";
 
 /**
  * The in-flight or settled connect, not the connection.
@@ -65,6 +71,18 @@ async function getConnection(): Promise<NatsConnection> {
 export async function publish(subject: string, payload: unknown): Promise<void> {
   const nc = await getConnection();
   nc.publish(subject, sc.encode(JSON.stringify(payload)));
+}
+
+/**
+ * JetStream handles over the shared connection (ADR-0011). The manager is for
+ * provisioning (ensureStreams); the client is for consuming WYRD_RESULTS.
+ */
+export async function getJetStream(): Promise<{
+  js: JetStreamClient;
+  jsm: JetStreamManager;
+}> {
+  const nc = await getConnection();
+  return { js: nc.jetstream(), jsm: await nc.jetstreamManager() };
 }
 
 /**

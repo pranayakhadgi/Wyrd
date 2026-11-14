@@ -16,9 +16,10 @@
  */
 import { app } from "./app.js";
 import { closePool } from "./db/client.js";
-import { closeConnection } from "./nats/client.js";
+import { closeConnection, getJetStream } from "./nats/client.js";
 import { createShutdownHandler } from "./lifecycle.js";
-import { runMigrations } from "./db/run-migrations.js";
+import { connectWithRetry, runMigrations } from "./db/run-migrations.js";
+import { asProvisioningApi, ensureStreams } from "./nats/jetstream.js";
 
 const PORT = Number(process.env["ORCHESTRATOR_PORT"] ?? 3000);
 
@@ -34,6 +35,29 @@ if (process.env["MIGRATE_ON_START"] !== "false") {
     process.exit(1);
   }
 }
+
+// JetStream next (ADR-0011): WYRD_RESULTS must exist before workers publish
+// results, or their acked publishes fail. Same fail-closed rule as migrations.
+// Results published while no consumer runs are kept in the stream, not lost.
+try {
+  await connectWithRetry(
+    async () => ensureStreams(asProvisioningApi((await getJetStream()).jsm)),
+    15,
+    1_000,
+    console,
+    "NATS JetStream",
+  );
+} catch (err) {
+  console.error(
+    "[orchestrator] JetStream provisioning failed — not starting:",
+    err,
+  );
+  process.exit(1);
+}
+// The durable results consumer starts once the projection supplies onResult
+// (Urðr). Wire it here, after replay and before listen:
+//   const results = await startResultsConsumer((await getJetStream()).js, onResult);
+// and add { name: "results", close: results.stop } first in `closers` below.
 
 const server = app.listen(PORT, () => {
   console.log(`orchestrator listening on http://localhost:${PORT}`);

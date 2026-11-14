@@ -10,10 +10,9 @@
  * @wyrd/event-schemas for why.
  *
  * Outcomes are published back to `wyrd.results` as TaskStartedEvent then
- * TaskCompletedEvent or TaskFailedEvent — see results.ts. Nothing subscribes to
- * that subject yet, so the loop is half-closed: the worker now reports what it
- * did, and the orchestrator still has no projection to fold those reports into.
- * That projection, and the dependency gating that reads it, are the next stage.
+ * TaskCompletedEvent or TaskFailedEvent — see results.ts. They are stored in the
+ * WYRD_RESULTS JetStream stream and acked before the next one goes out, so a
+ * result survives an orchestrator that is down when the task finishes.
  */
 import { connect, StringCodec, type Subscription } from "nats";
 import {
@@ -65,14 +64,14 @@ async function handleTask(
       `task carries no spec — cannot execute. Submit tasks with ` +
       `spec: { kind, input }; this worker knows ${knownKinds().join(", ")}.`;
     console.error(`[worker-node] ${label} "${event.name}" ${message}`);
-    publish(taskFailed(event, IDENTITY, message));
+    await publish(taskFailed(event, IDENTITY, message));
     return;
   }
 
   const { kind, input } = event.spec;
   console.log(`[worker-node] ${label} starting — kind="${kind}"`);
 
-  publish(taskStarted(event, IDENTITY));
+  await publish(taskStarted(event, IDENTITY));
 
   const startedAt = Date.now();
   try {
@@ -82,12 +81,12 @@ async function handleTask(
       `[worker-node] ${label} completed in ${durationMs}ms —`,
       JSON.stringify(result)
     );
-    publish(taskCompleted(event, IDENTITY, durationMs, result));
+    await publish(taskCompleted(event, IDENTITY, durationMs, result));
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[worker-node] ${label} failed after ${durationMs}ms — ${message}`);
-    publish(taskFailed(event, IDENTITY, message));
+    await publish(taskFailed(event, IDENTITY, message));
   }
 }
 
@@ -149,8 +148,9 @@ async function main(): Promise<void> {
   // startup drains cleanly instead of killing a half-subscribed worker.
   drainOnShutdown(nc);
 
-  // Results go back out over the same connection the tasks arrive on.
-  const publish = createResultPublisher(nc);
+  // Results go back out over the same connection the tasks arrive on, but
+  // through JetStream, so each one is acked as stored (ADR-0011).
+  const publish = createResultPublisher(nc.jetstream());
 
   // One subscription per hint this runtime serves: "node" for tasks pinned to
   // this pool, "any" for unpinned ones. The queue group is what stops every

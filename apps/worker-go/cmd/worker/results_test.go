@@ -25,16 +25,29 @@ var (
 type capturingTransport struct {
 	subjects []string
 	payloads [][]byte
+	msgIDs   []string
 	err      error
+	failN    int // fail the first failN calls with err
+	calls    int
 }
 
-func (c *capturingTransport) Publish(subject string, data []byte) error {
-	if c.err != nil {
+func (c *capturingTransport) Publish(subject string, data []byte, msgID string) error {
+	c.calls++
+	if c.err != nil && (c.failN == 0 || c.calls <= c.failN) {
 		return c.err
 	}
 	c.subjects = append(c.subjects, subject)
 	c.payloads = append(c.payloads, data)
+	c.msgIDs = append(c.msgIDs, msgID)
 	return nil
+}
+
+// noSleep shortens the retry loop for the duration of a test.
+func noSleep(t *testing.T) {
+	t.Helper()
+	prev := retrySleep
+	retrySleep = func(time.Duration) {}
+	t.Cleanup(func() { retrySleep = prev })
 }
 
 // decode unmarshals a captured payload into a generic map, which is the closest
@@ -165,9 +178,43 @@ func TestPublishResultUsesResultsSubject(t *testing.T) {
 // The task already ran by the time we publish. Losing the report is bad;
 // crashing the subscription and losing every task after it is worse.
 func TestPublishResultSurvivesTransportError(t *testing.T) {
+	noSleep(t)
 	transport := &capturingTransport{err: errors.New("connection closed")}
 
 	publishResult(transport, newTaskFailed(testRef, testIdentity, "whatever"))
+
+	if want := len(publishRetryDelays) + 1; transport.calls != want {
+		t.Errorf("made %d attempts, want %d", transport.calls, want)
+	}
+}
+
+// Mirrors worker-node: a stream that is not there yet (orchestrator still
+// starting) is retried, not treated as a lost result.
+func TestPublishResultRetriesThenSucceeds(t *testing.T) {
+	noSleep(t)
+	transport := &capturingTransport{err: errors.New("no responders"), failN: 2}
+
+	publishResult(transport, newTaskStarted(testRef, testIdentity))
+
+	if transport.calls != 3 || len(transport.payloads) != 1 {
+		t.Fatalf("calls=%d stored=%d, want 3 calls and 1 stored", transport.calls, len(transport.payloads))
+	}
+}
+
+// The msg id must be byte-identical to worker-node's resultMsgId, or the
+// server's duplicate window treats the two runtimes' retries differently.
+func TestPublishResultSetsMsgID(t *testing.T) {
+	transport := &capturingTransport{}
+
+	publishResult(transport, newTaskStarted(testRef, testIdentity))
+	publishResult(transport, newTaskCompleted(testRef, testIdentity, 1, nil))
+
+	want := []string{"wf-001.task-001.1.TaskStartedEvent", "wf-001.task-001.1.TaskCompletedEvent"}
+	for i, id := range want {
+		if transport.msgIDs[i] != id {
+			t.Errorf("msgID[%d] = %q, want %q", i, transport.msgIDs[i], id)
+		}
+	}
 }
 
 // ── handleTask ───────────────────────────────────────────────────────────────

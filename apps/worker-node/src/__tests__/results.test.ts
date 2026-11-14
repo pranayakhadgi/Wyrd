@@ -20,7 +20,10 @@ import {
 } from "../results.js";
 
 const REF = { workflowId: "wf-001", taskId: "task-001" };
-const IDENTITY: WorkerIdentity = { workerId: "worker-node-1", workerType: "node" };
+const IDENTITY: WorkerIdentity = {
+  workerId: "worker-node-1",
+  workerType: "node",
+};
 
 /** Round-trip an event through the wire format the publisher actually uses. */
 function overTheWire(event: unknown) {
@@ -44,7 +47,7 @@ describe("result event builders", () => {
 
   it("builds a TaskCompletedEvent carrying the handler's result", () => {
     const parsed = overTheWire(
-      taskCompleted(REF, IDENTITY, 1500, { digest: "abc123" })
+      taskCompleted(REF, IDENTITY, 1500, { digest: "abc123" }),
     );
 
     expect(parsed.success).toBe(true);
@@ -85,54 +88,127 @@ describe("result event builders", () => {
   // `result` is optional in the schema, and plenty of handlers return nothing
   // worth reporting. Completion must still be publishable.
   it("completes without a result payload", () => {
-    expect(overTheWire(taskCompleted(REF, IDENTITY, 5, undefined)).success).toBe(
-      true
-    );
+    expect(
+      overTheWire(taskCompleted(REF, IDENTITY, 5, undefined)).success,
+    ).toBe(true);
   });
 });
 
 describe("createResultPublisher", () => {
-  it("publishes every result to the results subject, decodable at the far end", () => {
-    const sent: { subject: string; payload: string }[] = [];
+  const noSleep = { sleep: async () => {} };
+
+  /** A JetStream fake: records publishes, optionally failing the first N. */
+  function fakeJs(failFirst = 0, duplicate = false) {
+    const sent: { subject: string; payload: string; msgID: string }[] = [];
+    let calls = 0;
     const transport: ResultsTransport = {
-      publish: (subject, payload) => {
+      publish: async (subject, payload, { msgID }) => {
+        calls++;
+        if (calls <= failFirst) throw new Error("503 no responders");
         sent.push({
           subject,
-          payload: new TextDecoder().decode(payload as Uint8Array),
+          payload: new TextDecoder().decode(payload),
+          msgID,
         });
-        return undefined as never;
+        return { duplicate, seq: sent.length };
       },
     };
+    return { transport, sent, calls: () => calls };
+  }
 
-    const publish = createResultPublisher(transport);
-    publish(taskStarted(REF, IDENTITY));
-    publish(taskCompleted(REF, IDENTITY, 42, "ok"));
+  it("publishes every result to the results subject, decodable at the far end", async () => {
+    const { transport, sent } = fakeJs();
+    const publish = createResultPublisher(transport, noSleep);
+    await publish(taskStarted(REF, IDENTITY));
+    await publish(taskCompleted(REF, IDENTITY, 42, "ok"));
 
     expect(sent.map((m) => m.subject)).toEqual([
       RESULTS_SUBJECT,
       RESULTS_SUBJECT,
     ]);
-
     const decoded = sent.map((m) => parseWyrdEvent(m.payload));
     expect(decoded.every((d) => d.success)).toBe(true);
   });
 
+  it("sets Nats-Msg-Id to workflowId.taskId.attempt.type so the server drops duplicates", async () => {
+    const { transport, sent } = fakeJs();
+    const publish = createResultPublisher(transport, noSleep);
+    await publish(taskStarted(REF, IDENTITY));
+    await publish(taskCompleted(REF, IDENTITY, 1, null));
+    expect(sent.map((m) => m.msgID)).toEqual([
+      "wf-001.task-001.1.TaskStartedEvent",
+      "wf-001.task-001.1.TaskCompletedEvent",
+    ]);
+  });
+
+  it("waits for the ack: resolves only after the publish settles", async () => {
+    let settle!: () => void;
+    const transport: ResultsTransport = {
+      publish: () =>
+        new Promise((r) => {
+          settle = () => r({ duplicate: false, seq: 1 });
+        }),
+    };
+    let done = false;
+    const p = createResultPublisher(
+      transport,
+      noSleep,
+    )(taskStarted(REF, IDENTITY)).then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    settle();
+    await p;
+    expect(done).toBe(true);
+  });
+
+  it("retries a failed publish (e.g. stream not created yet) and then succeeds", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { transport, sent, calls } = fakeJs(2);
+    const sleeps: number[] = [];
+    const publish = createResultPublisher(transport, {
+      retryDelaysMs: [10, 20, 30],
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    await publish(taskCompleted(REF, IDENTITY, 5, "ok"));
+    expect(calls()).toBe(3);
+    expect(sleeps).toEqual([10, 20]);
+    expect(sent).toHaveLength(1);
+    warn.mockRestore();
+  });
+
   // The task already ran by the time we publish. Losing the report is bad;
   // killing the subscription loop and losing every task after it is worse.
-  it("survives a transport that throws", () => {
+  it("never rejects, and logs the loss loudly after the last retry", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const transport: ResultsTransport = {
-      publish: () => {
-        throw new Error("connection closed");
-      },
-    };
+    const { transport, calls } = fakeJs(100);
+    const publish = createResultPublisher(transport, {
+      retryDelaysMs: [1, 1],
+      sleep: async () => {},
+    });
 
-    const publish = createResultPublisher(transport);
-
-    expect(() => publish(taskFailed(REF, IDENTITY, "whatever"))).not.toThrow();
+    await expect(
+      publish(taskFailed(REF, IDENTITY, "whatever")),
+    ).resolves.toBeUndefined();
+    expect(calls()).toBe(3);
     expect(spy).toHaveBeenCalledWith(
-      expect.stringContaining("failed to publish TaskFailedEvent")
+      expect.stringContaining(
+        "failed to publish TaskFailedEvent for wf-001/task-001 after 3 attempts",
+      ),
     );
     spy.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("reports a server-side duplicate instead of hiding it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { transport } = fakeJs(0, true);
+    await createResultPublisher(transport, noSleep)(taskStarted(REF, IDENTITY));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("already stored"),
+    );
+    warn.mockRestore();
   });
 });
