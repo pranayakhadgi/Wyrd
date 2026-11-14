@@ -34,7 +34,7 @@ The interesting parts of the skeleton exist and work. The loop that would make i
 - **The loop is half-closed.** Workers now report every outcome to `wyrd.results` — a `TaskStartedEvent`, then a `TaskCompletedEvent` or `TaskFailedEvent`. Nothing subscribes to that subject yet. The orchestrator has no projection to fold those events into, so it still cannot answer "which tasks have their dependencies satisfied?", and a dispatched task is still never heard from again.
 - **No read path.** There's no `GET /workflows/:id`, so you can write events but never replay them. Event sourcing without replay is just inserts.
 - **Delivery is at-most-once.** Everything runs on core NATS pub/sub. JetStream is enabled on the broker and the ADRs talk about durable streams, but no stream is provisioned and no consumer is durable. Restart the orchestrator mid-flight and in-flight work is gone. This got sharper with queue-group routing ([ADR-0009](docs/decisions/0009-task-routing-by-subject-and-queue-group.md)): exactly one worker now takes each task, so if it dies mid-task the task is simply gone — there is no longer a second worker accidentally running it too. Publishing to a pool with no worker running also drops the task silently, with no queue depth to notice it by.
-- **Nothing is containerized.** No Dockerfiles, so the ECS/Fargate deployment described in ADR-0006 has nothing to deploy.
+- **Containers are untested.** Dockerfiles for all three services and a full-stack `docker compose` exist (`pnpm demo:up`), but were written without a Docker daemon and have not been built yet; worker-go's image also needs a committed `go.sum`.
 
 Known bugs live in the same place as everything else, and the test suite is green.
 
@@ -112,7 +112,9 @@ pnpm install
 cp .env.example .env
 ```
 
-Start Postgres and NATS:
+**Whole stack in containers (untested, see above):** `pnpm demo:up` builds and starts Postgres, NATS, the orchestrator, two worker-node replicas and one worker-go, and waits until they are healthy. `pnpm demo:down` stops it.
+
+**From source**, start Postgres and NATS:
 
 ```bash
 pnpm infra:up

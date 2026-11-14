@@ -1,0 +1,11 @@
+# Keep the build context small and host-independent: dependencies and build
+# output are produced inside the image, never copied from the laptop.
+**/node_modules
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+!.env.example
+coverage
