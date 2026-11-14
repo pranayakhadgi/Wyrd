@@ -31,6 +31,7 @@ export async function connectWithRetry(
   attempts: number,
   delayMs: number,
   logger: Pick<Console, "error">,
+  label = "Postgres",
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -40,7 +41,7 @@ export async function connectWithRetry(
       if (attempt >= attempts) throw err;
       const reason = err instanceof Error ? err.message : String(err);
       logger.error(
-        `[migrate] Postgres not reachable (attempt ${attempt}/${attempts}): ${reason}`,
+        `[startup] ${label} not reachable (attempt ${attempt}/${attempts}): ${reason}`,
       );
       await new Promise((r) => setTimeout(r, delayMs));
     }
