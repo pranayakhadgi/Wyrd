@@ -103,6 +103,9 @@ importers:
       '@wyrd/orchestrator':
         specifier: workspace:*
         version: link:../../apps/orchestrator
+      '@wyrd/wyrd-zero':
+        specifier: workspace:*
+        version: link:../../apps/wyrd-zero
     devDependencies:
       '@types/node':
         specifier: ^20.14.0
