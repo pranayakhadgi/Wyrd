@@ -2,7 +2,7 @@
  * The projection: fold one workflow's event log into its current state.
  *
  * Shares Wyrd Zero's semantics (pending → running → done, dispatch frontier in
- * creation order) and adds what the distributed log needs and Wyrd Zero does
+ * creation order; "ready" is Wyrd Zero's "pending and runnable") and adds what the distributed log needs and Wyrd Zero does
  * not model: TaskCreatedEvent as the source of the task list, a "failed"
  * status, and tolerance for at-least-once delivery — done/failed are terminal,
  * and anything the fold ignores is reported as an anomaly instead of dropped
@@ -10,7 +10,8 @@
  */
 import { describe, it, expect } from "vitest";
 import type { WyrdEvent } from "@wyrd/event-schemas";
-import { project, runnable, workflowStatus } from "../workflow-state.js";
+import { apply, emptyState, project, workflowStatus } from "../projection.js";
+import { runnable } from "../gating.js";
 
 const WF = "11111111-1111-4111-8111-111111111111";
 const T0 = "2026-11-13T12:00:00.000Z";
@@ -74,8 +75,9 @@ describe("project", () => {
     expect(state.anomalies).toEqual([]);
   });
 
-  it("creates every task as pending, in creation order, with its definition", () => {
+  it("creates every task in creation order with its definition; roots are ready, the rest pending", () => {
     const state = project(diamond);
+    expect(statuses(diamond)).toEqual({ fetch: "ready", "transform-a": "pending", "transform-b": "pending", load: "pending" });
     expect(state.workflowId).toBe(WF);
     expect([...state.tasks.keys()]).toEqual(["fetch", "transform-a", "transform-b", "load"]);
     expect(state.tasks.get("load")).toMatchObject({
@@ -86,7 +88,12 @@ describe("project", () => {
     });
   });
 
-  it("moves a task pending → running → done and records who ran it", () => {
+  it("promotes children to ready only when every dependency is done", () => {
+    expect(statuses([...diamond, completed("fetch")])).toMatchObject({ "transform-a": "ready", "transform-b": "ready", load: "pending" });
+    expect(statuses([...diamond, completed("fetch"), completed("transform-a")])["load"]).toBe("pending");
+  });
+
+  it("moves a task ready → running → done and records who ran it", () => {
     expect(statuses([...diamond, started("fetch")])["fetch"]).toBe("running");
     const state = project([...diamond, started("fetch", "w7"), completed("fetch", 42, "w7")]);
     expect(state.tasks.get("fetch")).toMatchObject({ status: "done", workerId: "w7", durationMs: 42 });
@@ -135,7 +142,7 @@ describe("project", () => {
   it("reports, and ignores, events belonging to another workflow", () => {
     const other = { ...completed("fetch"), workflowId: "someone-else" };
     const state = project([...diamond, other]);
-    expect(state.tasks.get("fetch")?.status).toBe("pending");
+    expect(state.tasks.get("fetch")?.status).toBe("ready");
     expect(state.anomalies[0]?.reason).toContain("workflow");
   });
 
@@ -144,6 +151,22 @@ describe("project", () => {
     const copy = structuredClone(log);
     expect(project(log)).toEqual(project(log));
     expect(log).toEqual(copy);
+  });
+});
+
+describe("apply (incremental)", () => {
+  it("folding one event at a time gives the same state as project()", () => {
+    const log = [...diamond, started("fetch"), completed("fetch"), started("transform-a"), completed("ghost")];
+    const state = emptyState();
+    log.forEach((e, i) => apply(state, e, i));
+    expect(state).toEqual(project(log));
+  });
+
+  it("returns false, and records an anomaly, for an event it refuses", () => {
+    const state = project(diamond);
+    expect(apply(state, completed("fetch"), 4)).toBe(true);
+    expect(apply(state, completed("fetch"), 5)).toBe(false);
+    expect(state.anomalies).toHaveLength(1);
   });
 });
 
@@ -172,7 +195,7 @@ describe("runnable", () => {
 });
 
 describe("workflowStatus", () => {
-  it("is pending before anything starts", () => {
+  it("is pending before anything starts, even though roots are ready", () => {
     expect(workflowStatus(project(diamond))).toBe("pending");
   });
   it("is running once any task has started", () => {

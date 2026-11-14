@@ -18,7 +18,8 @@ import { describe, it, expect } from "vitest";
 import type { WyrdEvent } from "@wyrd/event-schemas";
 import * as zero from "@wyrd/wyrd-zero";
 import { chain, diamond, fanOut, independent } from "@wyrd/wyrd-zero/fixtures";
-import { project, runnable } from "../workflow-state.js";
+import { project } from "../projection.js";
+import { runnable } from "../gating.js";
 import { computeCriticalPath } from "../../dag/critical-path.js";
 
 const WF = "22222222-2222-4222-8222-222222222222";
@@ -82,7 +83,10 @@ describe.each(Object.entries(fixtures))("projection agrees with Wyrd Zero — %s
       const ours = project([...createdEvents(tasks), ...prefix.map((e) => translate(e, tasks))]);
 
       const theirs = zero.replay(tasks, prefix);
-      const ourStatus = new Map([...ours.tasks.values()].map((t) => [t.id, t.status]));
+      // Wyrd Zero has no "ready": it is its "pending" that runnable() returns.
+      const ourStatus = new Map(
+        [...ours.tasks.values()].map((t) => [t.id, t.status === "ready" ? "pending" : t.status])
+      );
       expect(ourStatus, `statuses after ${k} events`).toEqual(theirs);
       expect(runnable(ours).map((t) => t.id), `frontier after ${k} events`).toEqual(
         zero.runnable(tasks, theirs).map((t) => t.id)

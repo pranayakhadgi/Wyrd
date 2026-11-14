@@ -28,15 +28,9 @@ import {
 import { query } from "../db/client.js";
 import { publish } from "../nats/client.js";
 import { computeCriticalPath } from "../dag/critical-path.js";
-import { loadWorkflowEvents } from "../projection/event-store.js";
-import {
-  blockedBy,
-  project,
-  runnable,
-  waitingOn,
-  workflowStatus,
-  type TaskStatus,
-} from "../projection/workflow-state.js";
+import { loadWorkflowEvents } from "../engine/event-store.js";
+import { project, workflowStatus, type TaskStatus } from "../engine/projection.js";
+import { blockedBy, runnable, waitingOn } from "../engine/gating.js";
 
 export const workflowsRouter: Router = Router();
 
@@ -190,9 +184,9 @@ const WorkflowIdParamSchema = z.object({ id: z.string().uuid() });
  * Success 200:
  *   {
  *     workflowId, status: "pending" | "running" | "completed" | "failed",
- *     taskCount, counts: { pending, running, done, failed },
+ *     taskCount, counts: { pending, ready, running, done, failed },
  *     criticalPath: { path, totalDurationMs } | null,
- *     runnable: string[],        // tasks whose dependencies are all done
+ *     runnable: string[],        // ready tasks: dependencies all done, no result yet
  *     tasks: [{ id, name, status, dependsOn, workerHint, estimatedDurationMs?,
  *               workerId?, durationMs?, errorMessage?, startedAt?, finishedAt?,
  *               waitingOn: string[], blockedBy: string[] }],
@@ -234,7 +228,7 @@ workflowsRouter.get(
     }
 
     const tasks = [...state.tasks.values()];
-    const counts: Record<TaskStatus, number> = { pending: 0, running: 0, done: 0, failed: 0 };
+    const counts: Record<TaskStatus, number> = { pending: 0, ready: 0, running: 0, done: 0, failed: 0 };
     for (const task of tasks) counts[task.status]++;
 
     // Every stored workflow passed this same analysis on POST, so a throw here

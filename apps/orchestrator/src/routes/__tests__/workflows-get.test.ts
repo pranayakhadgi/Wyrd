@@ -6,9 +6,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import request from "supertest";
 import type { WyrdEvent } from "@wyrd/event-schemas";
 
-vi.mock("../../projection/event-store.js", () => ({ loadWorkflowEvents: vi.fn() }));
+vi.mock("../../engine/event-store.js", () => ({ loadWorkflowEvents: vi.fn() }));
 
-import { loadWorkflowEvents } from "../../projection/event-store.js";
+import { loadWorkflowEvents } from "../../engine/event-store.js";
 import { app } from "../../app.js";
 
 const mockLoad = vi.mocked(loadWorkflowEvents);
@@ -61,7 +61,7 @@ describe("GET /workflows/:id", () => {
       workflowId: WF,
       status: "running",
       taskCount: 4,
-      counts: { pending: 2, running: 1, done: 1, failed: 0 },
+      counts: { pending: 1, ready: 1, running: 1, done: 1, failed: 0 },
       criticalPath: { path: ["fetch", "transform-b", "load"], totalDurationMs: 1000 },
       runnable: ["transform-b"],
       anomalies: [],
@@ -70,7 +70,7 @@ describe("GET /workflows/:id", () => {
     expect(res.body.tasks.map((t: { id: string; status: string }) => [t.id, t.status])).toEqual([
       ["fetch", "done"],
       ["transform-a", "running"],
-      ["transform-b", "pending"],
+      ["transform-b", "ready"],
       ["load", "pending"],
     ]);
     expect(res.body.tasks[0]).toMatchObject({ name: "task fetch", workerId: "w1", durationMs: 7 });
