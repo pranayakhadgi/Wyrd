@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wyrd viewer (read-only)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --fg:#e6e8eb; --muted:#8b93a1; --edge:#3a4150;
+          --pending:#2a2f3a; --running:#2f6fde; --done:#1f9d55; --bad:#d64545; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; gap:24px; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid #222733; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; }
+  .stat { color:var(--muted); } .stat b { color:var(--fg); font-variant-numeric: tabular-nums; }
+  #conn { padding:2px 10px; border-radius:10px; font-weight:600; }
+  #conn.ok { background:#163d27; color:#7ee2a8; }
+  #conn.down { background:#4a1717; color:#ffb3b3; }
+  #banner { display:none; padding:8px 16px; background:var(--bad); color:white; font-weight:600; }
+  #banner.show { display:block; }
+  #graph { width:100%; height:calc(100vh - 110px); }
+  .node rect { stroke-width:2; rx:6; }
+  .node text { font-size:11px; fill:var(--fg); pointer-events:none; }
+  .node.pending rect { fill:var(--pending); }
+  .node.running rect { fill:var(--running); }
+  .node.done rect { fill:var(--done); }
+  .w-ts-1 rect { stroke:#c9a227; } .w-ts-2 rect { stroke:#e07b39; } .w-go-1 rect { stroke:#5ac8e0; }
+  .edge { stroke:var(--edge); stroke-width:1.2; fill:none; }
+  .edge.hot { stroke:#6b7a93; }
+  footer { padding:6px 16px; color:var(--muted); font-size:12px; }
+  .legend span { margin-right:14px; } .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Wyrd &middot; <span id="wf">waiting for workflow&hellip;</span></h1>
+  <span id="conn" class="down">connecting</span>
+  <span class="stat">done <b id="done">0</b>/<b id="total">0</b></span>
+  <span class="stat">running <b id="running">0</b></span>
+  <span class="stat">last seq <b id="seq">-</b></span>
+  <span class="stat">event&rarr;render RTT p50 <b id="p50">-</b> p95 <b id="p95">-</b> max <b id="max">-</b> ms (n=<b id="nlat">0</b>)</span>
+</header>
+<div id="banner">Disconnected from the event source. Reconnecting; missed events will be replayed from the last seq.</div>
+<svg id="graph" role="img" aria-label="Workflow DAG"></svg>
+<footer class="legend">
+  <span><i class="sw" style="background:var(--pending)"></i>pending</span>
+  <span><i class="sw" style="background:var(--running)"></i>running</span>
+  <span><i class="sw" style="background:var(--done)"></i>done</span>
+  <span>border = worker: <b style="color:#c9a227">ts-1</b> <b style="color:#e07b39">ts-2</b> <b style="color:#5ac8e0">go-1</b> (simulated in fake feed)</span>
+  <span id="finished"></span>
+</footer>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("graph");
+const $ = (id) => document.getElementById(id);
+let tasks = new Map();   // id -> { dependsOn, state, worker, el }
+let lastSeq = 0;
+
+function layout(list) {
+  // layer = longest path in hops from a root; nodes stacked within a layer
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const layer = new Map();
+  const depthOf = (id) => {
+    if (layer.has(id)) return layer.get(id);
+    const t = byId.get(id);
+    const d = t.dependsOn.length ? 1 + Math.max(...t.dependsOn.map(depthOf)) : 0;
+    layer.set(id, d); return d;
+  };
+  list.forEach((t) => depthOf(t.id));
+  const cols = [];
+  [...list].sort((a, b) => a.id.localeCompare(b.id)).forEach((t) => {
+    const l = layer.get(t.id); (cols[l] ||= []).push(t.id);
+  });
+  const W = 90, H = 26, GX = 46, GY = 12;
+  const pos = new Map();
+  const maxRows = Math.max(...cols.map((c) => c.length));
+  cols.forEach((c, i) => c.forEach((id, j) => {
+    const offset = (maxRows - c.length) * (H + GY) / 2;
+    pos.set(id, { x: 20 + i * (W + GX), y: 20 + offset + j * (H + GY), w: W, h: H });
+  }));
+  svg.setAttribute("viewBox", `0 0 ${40 + cols.length * (W + GX)} ${40 + maxRows * (H + GY)}`);
+  return pos;
+}
+
+function drawWorkflow(ev) {
+  svg.innerHTML = ""; tasks = new Map();
+  $("wf").textContent = ev.workflowId;
+  const pos = layout(ev.tasks);
+  const gEdges = document.createElementNS(NS, "g"); svg.appendChild(gEdges);
+  for (const t of ev.tasks) for (const d of t.dependsOn) {
+    const a = pos.get(d), b = pos.get(t.id);
+    const p = document.createElementNS(NS, "path");
+    const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2;
+    p.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    p.setAttribute("class", "edge"); gEdges.appendChild(p);
+  }
+  for (const t of ev.tasks) {
+    const p = pos.get(t.id);
+    const g = document.createElementNS(NS, "g"); g.setAttribute("class", "node pending");
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", p.x); r.setAttribute("y", p.y); r.setAttribute("width", p.w); r.setAttribute("height", p.h); r.setAttribute("stroke", "#444");
+    const tx = document.createElementNS(NS, "text");
+    tx.setAttribute("x", p.x + 8); tx.setAttribute("y", p.y + 17); tx.textContent = t.id;
+    const title = document.createElementNS(NS, "title"); title.textContent = `${t.id}: pending`;
+    g.append(r, tx, title); svg.appendChild(g);
+    tasks.set(t.id, { dependsOn: t.dependsOn, state: "pending", worker: null, el: g, title });
+  }
+  $("total").textContent = ev.tasks.length;
+}
+
+function apply(ev) {
+  if (ev.type === "workflow") return drawWorkflow(ev);
+  if (ev.type === "finished") { $("finished").textContent = `finished: makespan ${ev.makespanMs} sim ms`; return; }
+  const t = tasks.get(ev.taskId); if (!t) return;
+  t.state = ev.type === "started" ? "running" : "done";
+  t.worker = ev.worker;
+  t.el.setAttribute("class", `node ${t.state} w-${ev.worker}`);
+  t.title.textContent = `${ev.taskId}: ${t.state} on ${ev.worker}`;
+}
+
+function counters() {
+  let done = 0, running = 0;
+  for (const t of tasks.values()) { if (t.state === "done") done++; else if (t.state === "running") running++; }
+  $("done").textContent = done; $("running").textContent = running; $("seq").textContent = lastSeq;
+}
+
+// Echo seq after the frame containing this update has been painted
+// (two rAFs ~ after paint). The server measures the round trip on its own clock.
+function ackAfterPaint(seq) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    fetch("/ack", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seq }) })
+      .then((r) => r.json()).then((s) => {
+        if (!s.count) return;
+        $("p50").textContent = s.medianMs.toFixed(1); $("p95").textContent = s.p95Ms.toFixed(1);
+        $("max").textContent = s.maxMs.toFixed(1); $("nlat").textContent = s.count;
+      }).catch(() => {});
+  }));
+}
+
+const es = new EventSource("/events");
+es.onopen = () => { $("conn").textContent = "live"; $("conn").className = "ok"; $("banner").classList.remove("show"); };
+es.onerror = () => { $("conn").textContent = "disconnected"; $("conn").className = "down"; $("banner").classList.add("show"); };
+es.addEventListener("wyrd", (m) => {
+  const ev = JSON.parse(m.data);
+  if (ev.seq <= lastSeq) return;            // duplicate after reconnect: ignore, never double-apply
+  if (ev.seq !== lastSeq + 1 && lastSeq !== 0) console.warn(`seq gap ${lastSeq} -> ${ev.seq}`);
+  lastSeq = ev.seq;
+  apply(ev); counters(); ackAfterPaint(ev.seq);
+});
+</script>
+</body>
+</html>

@@ -7,12 +7,9 @@
  * hand-rolled object literal somewhere in the consume loop is exactly how a
  * field drifts out of the contract.
  *
- * Nothing consumes `wyrd.results` yet. Publishing into a subject with no
- * subscriber is a no-op under core NATS, which is fine — the orchestrator's
- * subscription, the projection that folds these back into workflow state, and
- * the dependency gating that reads it are the next stage. This side has to
- * exist first regardless, because a projection cannot be written against events
- * nobody emits.
+ * Results are published to the WYRD_RESULTS JetStream stream (ADR-0011), which
+ * the orchestrator provisions on start and reads through a durable consumer,
+ * so a result published while the orchestrator is down waits in the stream.
  *
  * Every event is validated against the shared schema *before* it goes on the
  * wire. The worker already refuses malformed inbound messages; refusing to
@@ -20,7 +17,6 @@
  * and turns a schema drift into a loud local failure rather than a parse error
  * in a different process.
  */
-import type { NatsConnection } from "nats";
 import { StringCodec } from "nats";
 import {
   RESULTS_SUBJECT,
@@ -63,7 +59,7 @@ function now(): string {
 /** Emitted when this worker claims a task, before the handler runs. */
 export function taskStarted(
   ref: TaskRef,
-  identity: WorkerIdentity
+  identity: WorkerIdentity,
 ): TaskStartedEvent {
   return TaskStartedEventSchema.parse({
     type: "TaskStartedEvent",
@@ -88,7 +84,7 @@ export function taskCompleted(
   ref: TaskRef,
   identity: WorkerIdentity,
   durationMs: number,
-  result: unknown
+  result: unknown,
 ): TaskCompletedEvent {
   return TaskCompletedEventSchema.parse({
     type: "TaskCompletedEvent",
@@ -112,7 +108,7 @@ export function taskFailed(
   ref: TaskRef,
   identity: WorkerIdentity,
   errorMessage: string,
-  retryCount = 0
+  retryCount = 0,
 ): TaskFailedEvent {
   return TaskFailedEventSchema.parse({
     type: "TaskFailedEvent",
@@ -128,32 +124,93 @@ export function taskFailed(
 // ── Publishing ───────────────────────────────────────────────────────────────
 
 /**
- * Publishes one result event. Never throws.
+ * Publishes one result event to the WYRD_RESULTS JetStream stream and waits
+ * for the server's ack (ADR-0011). Resolves once the event is stored, or
+ * after the last retry has failed. Never rejects.
  *
- * A failed publish must not take down the subscription loop: the task itself
- * already ran, and losing the report of it is a smaller problem than refusing
- * every task that follows. It is still a real loss — under core NATS the event
- * is simply gone — which is one more thing durable delivery has to fix.
+ * Why an acked JetStream publish rather than core NATS: a core publish is
+ * "sent", not "stored". If the orchestrator is down, the result is simply
+ * gone and the workflow hangs after the restart. A PubAck means the stream
+ * holds the event, and the orchestrator's durable consumer will read it
+ * whenever it comes back.
+ *
+ * Each event carries `Nats-Msg-Id` = `workflowId.taskId.attempt.type`, so a
+ * retry whose first attempt actually landed (the ack was lost) is dropped by
+ * the server inside the stream's duplicate window instead of stored twice.
+ * attempt is 1 until orchestrator-driven retries exist.
+ *
+ * Still never throws: the task already ran, and refusing every task after it
+ * would be a larger loss than this one report. A final failure is logged
+ * loudly, naming the event.
  */
 export type PublishResult = (
-  event: TaskStartedEvent | TaskCompletedEvent | TaskFailedEvent
-) => void;
+  event: TaskStartedEvent | TaskCompletedEvent | TaskFailedEvent,
+) => Promise<void>;
 
-/** The minimum of NatsConnection this module needs, so tests can supply a fake. */
-export type ResultsTransport = Pick<NatsConnection, "publish">;
+/** The slice of JetStreamClient this module needs, so tests can supply a fake. */
+export interface ResultsTransport {
+  publish(
+    subject: string,
+    payload: Uint8Array,
+    options: { msgID: string },
+  ): Promise<{ duplicate: boolean; seq: number }>;
+}
 
-export function createResultPublisher(nc: ResultsTransport): PublishResult {
+export interface PublisherOptions {
+  /** Delays between attempts; attempts = delays + 1. */
+  retryDelaysMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** Retries cover a broker restart or the orchestrator not having created the stream yet. */
+export const DEFAULT_RETRY_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000] as const;
+
+export function resultMsgId(
+  event: TaskStartedEvent | TaskCompletedEvent | TaskFailedEvent,
+  attempt = 1,
+): string {
+  return `${event.workflowId}.${event.taskId}.${attempt}.${event.type}`;
+}
+
+export function createResultPublisher(
+  js: ResultsTransport,
+  options: PublisherOptions = {},
+): PublishResult {
   const sc = StringCodec();
+  const delays = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const sleep =
+    options.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
-  return (event) => {
-    try {
-      nc.publish(RESULTS_SUBJECT, sc.encode(JSON.stringify(event)));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(
-        `[worker-node] failed to publish ${event.type} for ` +
-          `${event.workflowId}/${event.taskId} — ${message}`
-      );
+  return async (event) => {
+    const label = `${event.type} for ${event.workflowId}/${event.taskId}`;
+    const payload = sc.encode(JSON.stringify(event));
+    const msgID = resultMsgId(event);
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const ack = await js.publish(RESULTS_SUBJECT, payload, { msgID });
+        if (ack.duplicate) {
+          console.warn(
+            `[worker-node] ${label} was already stored (duplicate ${msgID})`,
+          );
+        }
+        return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const delay = delays[attempt];
+        if (delay === undefined) {
+          console.error(
+            `[worker-node] failed to publish ${label} after ${attempt + 1} attempts — ` +
+              `${message}. Is the orchestrator up (it creates the WYRD_RESULTS stream)?`,
+          );
+          return;
+        }
+        console.warn(
+          `[worker-node] publish of ${label} failed (${message}); retrying in ${delay}ms`,
+        );
+        await sleep(delay);
+      }
     }
   };
 }

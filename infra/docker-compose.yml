@@ -1,11 +1,20 @@
 # Wyrd — local development infrastructure
 # ─────────────────────────────────────────────────────────────────────────────
-# Brings up the two required services (Postgres + NATS JetStream).
+# Two ways to use this file:
 #
-# Usage:
-#   pnpm infra:up        start in background
+#   docker compose -f infra/docker-compose.yml up -d --build
+#       The whole demo stack: Postgres, NATS, orchestrator, 2x worker-node,
+#       1x worker-go. The orchestrator migrates the database and creates the
+#       JetStream stream on start; workers wait for it to be healthy.
+#
+#   pnpm infra:up        only Postgres + NATS, for running the apps from
+#                        source with `pnpm --filter … dev` (local development)
 #   pnpm infra:down      stop and remove containers
 #   pnpm infra:logs      tail all service logs
+#
+# The app images (orchestrator, worker-node, worker-go) are UNTESTED as of
+# 13 Nov 2026: they were written in a sandbox with no Docker daemon. See the
+# verification commands in the reliability hand-off.
 #
 # Prometheus and Grafana are scaffolded below but commented out.
 # Uncomment for Phase 3 observability work.
@@ -37,7 +46,11 @@ services:
     restart: unless-stopped
     # -js  enables JetStream (required for durable streams on wyrd.tasks / wyrd.results)
     # -m   enables the HTTP monitoring endpoint on port 8222
-    command: ["-js", "-m", "8222"]
+    # -sd   JetStream store directory, on a volume, so WYRD_RESULTS (and any
+    #       results waiting in it) survive a NATS container restart
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - nats_data:/data
     ports:
       - "4222:4222"   # client connections
       - "8222:8222"   # monitoring / healthcheck endpoint
@@ -46,6 +59,54 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # ── Skuld: orchestrator ───────────────────────────────────────────────────
+  orchestrator:
+    build:
+      context: ..
+      dockerfile: apps/orchestrator/Dockerfile
+    # No automatic restart: the crash-recovery demo kills this container on
+    # purpose and restarts it by hand (`docker compose start orchestrator`).
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wyrd}:${POSTGRES_PASSWORD:-wyrd_dev}@postgres:5432/${POSTGRES_DB:-wyrd}
+      NATS_URL: nats://nats:4222
+      ORCHESTRATOR_PORT: "3000"
+    ports:
+      - "${ORCHESTRATOR_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    # Healthcheck is in the Dockerfile: /healthz/db, which only answers once
+    # migrations and JetStream provisioning have finished.
+
+  # ── Verðandi: workers ─────────────────────────────────────────────────────
+  worker-node:
+    build:
+      context: ..
+      dockerfile: apps/worker-node/Dockerfile
+    restart: unless-stopped
+    environment:
+      NATS_URL: nats://nats:4222
+    deploy:
+      replicas: 2
+    depends_on:
+      # Healthy orchestrator = WYRD_RESULTS exists, so the first result
+      # publish does not have to spend its retries waiting for it.
+      orchestrator:
+        condition: service_healthy
+
+  worker-go:
+    build:
+      context: ../apps/worker-go
+    restart: unless-stopped
+    environment:
+      NATS_URL: nats://nats:4222
+    depends_on:
+      orchestrator:
+        condition: service_healthy
 
   # ── Phase 3: Observability ────────────────────────────────────────────────
   # Uncomment the services below when working on the Prometheus/Grafana stack.
@@ -77,4 +138,5 @@ services:
 
 volumes:
   postgres_data:
+  nats_data:
   # grafana_data:   # uncomment with Phase 3 services above

@@ -172,12 +172,20 @@ export function computeCriticalPath(nodes: DagNode[]): CriticalPathResult {
     }
 
     // trace back the critical path
-    // Use strict > so the first maximum wins on ties (deterministic output).
-    let sinkId = topOrder[0]!;
+    // The path must end at a sink (a node nothing depends on). With
+    // non-negative durations the longest finish time is always reached at a
+    // sink, so this never changes a real result, but it stops ties from ending
+    // the path early: with all-zero durations every node finishes at 0 and the
+    // old scan stopped at the first node in topological order.
+    // Among sinks, strict > keeps the first maximum on ties (deterministic).
+    let sinkId: string | null = null;
     for (const id of topOrder) {
-        if(dist.get(id)! > dist.get(sinkId)!)
-            sinkId = id; 
+        if ((successors.get(id) ?? []).length > 0) continue;
+        if (sinkId === null || dist.get(id)! > dist.get(sinkId)!)
+            sinkId = id;
     }
+    // topOrder is non-empty and acyclic here, so at least one sink exists.
+    if (sinkId === null) throw new Error("critical-path: no sink found");
 
     const path: string[] = [];
     let cursor: string | null = sinkId;

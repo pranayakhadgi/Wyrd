@@ -7,8 +7,10 @@
 -- immutable row. Current state is derived by replaying events,
 -- never stored directly.
 --
--- Run with:
---   psql $DATABASE_URL -f apps/orchestrator/src/db/migrations/001_create_events_table.sql
+-- Applied automatically by the migration runner (src/db/migrate.ts) on
+-- orchestrator start, or: pnpm --filter @wyrd/orchestrator migrate
+-- (Header corrected after merge; comment-only edits do not change the
+-- runner's checksum, so an already-migrated database is unaffected.)
 -- ============================================================
 
 -- Use a transaction so the migration is atomic

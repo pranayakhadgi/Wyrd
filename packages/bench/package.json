@@ -1,0 +1,23 @@
+{
+  "name": "@wyrd/bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seeded synthetic DAG workloads and benchmark harness for Wyrd",
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings 0",
+    "bench:critical-path": "node dist/run-critical-path.js",
+    "experiment": "node dist/run-experiment.js"
+  },
+  "dependencies": {
+    "@wyrd/orchestrator": "workspace:*",
+    "@wyrd/wyrd-zero": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "vitest": "^2.0.0"
+  }
+}

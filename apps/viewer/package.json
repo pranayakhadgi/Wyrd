@@ -1,0 +1,23 @@
+{
+  "name": "@wyrd/viewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only live DAG viewer (static HTML over SSE) plus a fake event feed",
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "dev": "node dist/fake-feed.js",
+    "feed": "node dist/fake-feed.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings 0"
+  },
+  "dependencies": {
+    "@wyrd/bench": "workspace:*",
+    "@wyrd/wyrd-zero": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "vitest": "^2.0.0"
+  }
+}

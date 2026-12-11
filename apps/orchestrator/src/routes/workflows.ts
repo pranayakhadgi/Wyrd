@@ -10,6 +10,9 @@
  * published to the subject for their `workerHint`, and workers subscribe with a
  * queue group so exactly one worker executes each task.
  *
+ * GET /workflows/:id rebuilds a workflow's state from the event log on every
+ * request (ADR-0007: replay, no projection table yet).
+ *
  * Remaining Phase 2 TODO:
  *   - Return a WebSocket subscription URL for live status updates
  *   - Add idempotency key support (Idempotency-Key header)
@@ -25,6 +28,9 @@ import {
 import { query } from "../db/client.js";
 import { publish } from "../nats/client.js";
 import { computeCriticalPath } from "../dag/critical-path.js";
+import { loadWorkflowEvents } from "../engine/event-store.js";
+import { project, workflowStatus, type TaskStatus } from "../engine/projection.js";
+import { blockedBy, runnable, waitingOn } from "../engine/gating.js";
 
 export const workflowsRouter: Router = Router();
 
@@ -161,6 +167,105 @@ workflowsRouter.post(
       name: name ?? null,
       taskCount: tasks.length,
       criticalPath,
+    });
+  }
+);
+
+// ── GET /workflows/:id ────────────────────────────────────────────────────────
+
+/** POST mints ids with randomUUID(), so anything else cannot exist. */
+const WorkflowIdParamSchema = z.object({ id: z.string().uuid() });
+
+/**
+ * GET /workflows/:id
+ *
+ * Replays the workflow's events into its current state.
+ *
+ * Success 200:
+ *   {
+ *     workflowId, status: "pending" | "running" | "completed" | "failed",
+ *     taskCount, counts: { pending, ready, running, done, failed },
+ *     criticalPath: { path, totalDurationMs } | null,
+ *     runnable: string[],        // ready tasks: dependencies all done, no result yet
+ *     tasks: [{ id, name, status, dependsOn, workerHint, estimatedDurationMs?,
+ *               workerId?, durationMs?, errorMessage?, startedAt?, finishedAt?,
+ *               waitingOn: string[], blockedBy: string[] }],
+ *     anomalies: [...],          // events the fold refused (duplicates, unknown tasks)
+ *     invalidEvents: [...],      // rows that failed schema validation
+ *     eventCount
+ *   }
+ *
+ * Error 400: id is not a UUID
+ * Error 404: no TaskCreatedEvent for this id
+ * Error 500: event store unreachable
+ */
+workflowsRouter.get(
+  "/:id",
+  async (req: Request, res: Response): Promise<void> => {
+    const params = WorkflowIdParamSchema.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({
+        error: "Invalid workflow id (expected a UUID)",
+        details: params.error.flatten(),
+      });
+      return;
+    }
+    const workflowId = params.data.id;
+
+    let loaded;
+    try {
+      loaded = await loadWorkflowEvents(workflowId);
+    } catch (err) {
+      console.error(`[workflows] failed to read events for ${workflowId}:`, err);
+      res.status(500).json({ error: "Failed to read the event store" });
+      return;
+    }
+
+    const state = project(loaded.events);
+    if (state.tasks.size === 0) {
+      res.status(404).json({ error: `Workflow "${workflowId}" not found` });
+      return;
+    }
+
+    const tasks = [...state.tasks.values()];
+    const counts: Record<TaskStatus, number> = { pending: 0, ready: 0, running: 0, done: 0, failed: 0 };
+    for (const task of tasks) counts[task.status]++;
+
+    // Every stored workflow passed this same analysis on POST, so a throw here
+    // would mean the log itself is inconsistent. Say so; do not hide the tasks.
+    let criticalPath: { path: string[]; totalDurationMs: number } | null = null;
+    try {
+      const cp = computeCriticalPath(tasks);
+      criticalPath = { path: cp.path, totalDurationMs: cp.totalDurationMs };
+    } catch (err) {
+      console.error(`[workflows] critical path failed for ${workflowId}:`, err);
+    }
+
+    res.status(200).json({
+      workflowId,
+      status: workflowStatus(state),
+      taskCount: tasks.length,
+      counts,
+      criticalPath,
+      runnable: runnable(state).map((t) => t.id),
+      tasks: tasks.map((task) => ({
+        id: task.id,
+        name: task.name,
+        status: task.status,
+        dependsOn: task.dependsOn,
+        workerHint: task.workerHint,
+        estimatedDurationMs: task.estimatedDurationMs,
+        workerId: task.workerId,
+        durationMs: task.durationMs,
+        errorMessage: task.errorMessage,
+        startedAt: task.startedAt,
+        finishedAt: task.finishedAt,
+        waitingOn: waitingOn(state, task),
+        blockedBy: blockedBy(state, task),
+      })),
+      anomalies: state.anomalies,
+      invalidEvents: loaded.invalid,
+      eventCount: loaded.events.length + loaded.invalid.length,
     });
   }
 );

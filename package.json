@@ -9,9 +9,12 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yaml,yml}\"",
-    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d postgres nats",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
-    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f"
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "db:migrate": "pnpm --filter @wyrd/orchestrator migrate",
+    "demo:up": "docker compose -f infra/docker-compose.yml up -d --build --wait",
+    "demo:down": "docker compose -f infra/docker-compose.yml down"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
