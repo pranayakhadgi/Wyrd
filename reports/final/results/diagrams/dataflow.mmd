@@ -1,0 +1,31 @@
+%% Solid = at 5b34497 (and unchanged on phase-1). Dashed/orange = integration/phase-1 only.
+%% Derived from routes/workflows.ts, nats/client.ts, worker index.ts/results.ts/handlers (read).
+sequenceDiagram
+  autonumber
+  participant CLI as Client
+  participant ORCH as Orchestrator (POST /workflows)
+  participant PG as Postgres (events)
+  participant NATS as NATS
+  participant WRK as Worker (node or go, queue group)
+  CLI->>ORCH: POST /workflows body with tasks (id, dependsOn, estimatedDurationMs, workerHint, spec)
+  ORCH->>ORCH: zod validate body (400 on failure)
+  ORCH->>ORCH: computeCriticalPath (400 on cycle or unknown dependency)
+  loop each task, in request order
+    ORCH->>PG: INSERT TaskCreatedEvent (event_type, workflow_id, task_id, payload)
+    ORCH->>NATS: publish wyrd.tasks.node, go or any (core NATS, fire and forget)
+  end
+  ORCH-->>CLI: 201 workflowId, taskCount, criticalPath
+  Note over ORCH,NATS: All tasks are published immediately, dependsOn is not enforced at dispatch (both refs)
+  NATS->>WRK: deliver to one member of queue group wyrd.workers.by hint
+  WRK->>WRK: execute(kind, input): noop / echo / sleep / hash
+  WRK->>NATS: publish TaskStartedEvent, then TaskCompletedEvent or TaskFailedEvent on wyrd.results
+  Note over NATS: 5b34497: nothing subscribes to wyrd.results, so results are not stored in Postgres
+  rect rgb(254,245,231)
+  Note over WRK,PG: integration/phase-1 only (dashed in architecture.mmd)
+  WRK-->>NATS: JetStream publish to WYRD_RESULTS, waits for PubAck, retries, Nats-Msg-Id dedup
+  NATS-->>ORCH: durable results consumer (startResultsConsumer defined, not started by index.ts)
+  ORCH-->>PG: engine.onResult appends result event, dispatchReady for newly runnable tasks (not wired to POST or index.ts)
+  CLI->>ORCH: GET /workflows/:id
+  ORCH->>PG: load events, replay projection, gating view (runnable, waitingOn, blockedBy)
+  ORCH-->>CLI: status + per-task state
+  end

@@ -1,0 +1,62 @@
+%% Solid = present at 5b34497 and phase-1. Dashed/orange = only on integration/phase-1 (d5a24c4).
+%% Everything drawn was read in code; nothing planned-but-absent is drawn.
+flowchart TB
+  client["Client (HTTP JSON)"]
+  subgraph ORCH["apps/orchestrator (TypeScript, Express)"]
+    direction TB
+    routes["routes/workflows.ts<br/>POST /workflows"]
+    cp["dag/critical-path.ts<br/>computeCriticalPath<br/>(Kahn; cycle and unknown-dependency errors)"]
+    dbc["db/client.ts (pg pool)"]
+    nc["nats/client.ts<br/>core NATS publish"]
+    health["/healthz, /healthz/db, /healthz/nats"]
+    get["GET /workflows/:id<br/>replay events, project, gating view"]
+    proj["engine/projection.ts, gating.ts<br/>fold + runnable(), waitingOn(), blockedBy()"]
+    mig["db/migrate.ts<br/>migration runner on start"]
+    js["nats/jetstream.ts<br/>ensureStreams at start;<br/>results consumer defined"]
+    eng["engine/engine.ts<br/>dispatchReady, onResult<br/>(library only, not started by index.ts)"]
+  end
+  pg[("Postgres 16<br/>events table, append-only")]
+  subgraph NATS["NATS 2.10 (-js)"]
+    tasks["wyrd.tasks.node | .go | .any<br/>core pub/sub, queue group wyrd.workers.hint"]
+    results["wyrd.results<br/>(5b34497: core NATS, no consumer)"]
+    wres["stream WYRD_RESULTS<br/>(JetStream, acked publish)"]
+  end
+  subgraph WN["apps/worker-node (TypeScript)"]
+    wnh["handlers: noop, echo, sleep, hash"]
+  end
+  subgraph WG["apps/worker-go (Go)"]
+    wgh["handlers: noop, echo, sleep, hash"]
+  end
+  pkg["packages/event-schemas<br/>zod event types, subject helpers"]
+  zero["apps/wyrd-zero<br/>in-memory reference engine<br/>(5b34497: unimplemented spec stubs)"]
+  bench["packages/bench<br/>seeded layered-DAG generator,<br/>critical-path benchmark"]
+
+  client --> routes
+  client --> get
+  routes --> cp
+  routes --> dbc --> pg
+  routes --> nc --> tasks
+  tasks --> wnh
+  tasks --> wgh
+  wnh --> results
+  wgh --> results
+  health --> dbc
+  health --> nc
+  routes --- pkg
+  mig -.-> pg
+  get -.-> proj
+  get -.-> pg
+  wnh -.-> wres
+  wgh -.-> wres
+  js -.-> wres
+  eng -.-> proj
+  bench -.-> cp
+  bench -.-> zero
+
+  classDef p1 stroke-dasharray: 5 5,stroke:#b9770e,fill:#fef5e7
+  class get,proj,mig,js,eng,wres,bench,zero p1
+  subgraph LEG["Legend"]
+    l1["solid box/arrow: at 5b34497"]
+    l2["dashed orange: only on integration/phase-1, not merged"]
+  end
+  class l2 p1

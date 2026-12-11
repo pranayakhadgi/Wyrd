@@ -1,0 +1,18 @@
+flowchart LR
+  C["Client<br/>(HTTP JSON)"] --> P
+  subgraph O["Orchestrator (TypeScript)"]
+    direction TB
+    P["POST /workflows<br/>validate, critical path"]
+    G["GET /workflows/:id<br/>replay, projection"]:::new
+    E["Gating engine<br/>(tested, not wired)"]:::new
+    P ~~~ G ~~~ E
+  end
+  P -->|"append"| DB[("Postgres 16<br/>event log")]
+  G -->|"read"| DB
+  P -->|"wyrd.tasks.*"| N["NATS<br/>queue groups"]
+  N --> WN["TS worker"]
+  N --> WG["Go worker"]
+  WN --> R["JetStream<br/>WYRD_RESULTS"]:::new
+  WG --> R
+  R -.->|"no consumer yet"| E
+  classDef new stroke-dasharray: 6 4,stroke:#c46a00,fill:#fff3e0;

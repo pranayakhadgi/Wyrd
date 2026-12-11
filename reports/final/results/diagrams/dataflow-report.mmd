@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant C as Client
+  participant O as Orchestrator
+  participant D as Postgres
+  participant N as NATS
+  participant W as Worker
+  C->>O: POST /workflows (tasks)
+  O->>O: validate, critical path
+  loop each task
+    O->>D: INSERT TaskCreatedEvent
+    O->>N: publish wyrd.tasks.hint
+  end
+  O-->>C: 201 workflowId, criticalPath
+  N->>W: one member of queue group
+  W->>W: run handler (kind, input)
+  W->>N: Started, then Completed or Failed
+  Note over N,O: No consumer reads results yet
+  C->>O: GET /workflows/:id
+  O->>D: load events, replay projection
+  O-->>C: status and per-task state

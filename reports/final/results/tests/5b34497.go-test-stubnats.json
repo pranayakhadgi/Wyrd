@@ -1,0 +1,122 @@
+{"Time":"2026-12-11T12:07:10.708823813-06:00","Action":"start","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker"}
+{"Time":"2026-12-11T12:07:10.71052421-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestKnownKinds"}
+{"Time":"2026-12-11T12:07:10.710557754-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestKnownKinds","Output":"=== RUN   TestKnownKinds\n"}
+{"Time":"2026-12-11T12:07:10.710577114-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestKnownKinds","Output":"--- PASS: TestKnownKinds (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.710584877-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestKnownKinds","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.710590477-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestExecuteUnknownKind"}
+{"Time":"2026-12-11T12:07:10.710591902-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestExecuteUnknownKind","Output":"=== RUN   TestExecuteUnknownKind\n"}
+{"Time":"2026-12-11T12:07:10.710594122-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestExecuteUnknownKind","Output":"--- PASS: TestExecuteUnknownKind (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.710597497-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestExecuteUnknownKind","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.710598852-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNoop"}
+{"Time":"2026-12-11T12:07:10.710600629-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNoop","Output":"=== RUN   TestNoop\n"}
+{"Time":"2026-12-11T12:07:10.710602264-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNoop","Output":"--- PASS: TestNoop (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.710604408-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNoop","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.710605826-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleep"}
+{"Time":"2026-12-11T12:07:10.710607189-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleep","Output":"=== RUN   TestSleep\n"}
+{"Time":"2026-12-11T12:07:10.715879611-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleep","Output":"--- PASS: TestSleep (0.01s)\n"}
+{"Time":"2026-12-11T12:07:10.715895324-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleep","Elapsed":0.01}
+{"Time":"2026-12-11T12:07:10.715899416-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleepRejectsBadInput"}
+{"Time":"2026-12-11T12:07:10.715900982-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleepRejectsBadInput","Output":"=== RUN   TestSleepRejectsBadInput\n"}
+{"Time":"2026-12-11T12:07:10.715999144-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleepRejectsBadInput","Output":"--- PASS: TestSleepRejectsBadInput (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716002923-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSleepRejectsBadInput","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716005246-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashMatchesWorkerNode"}
+{"Time":"2026-12-11T12:07:10.716006815-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashMatchesWorkerNode","Output":"=== RUN   TestHashMatchesWorkerNode\n"}
+{"Time":"2026-12-11T12:07:10.716152074-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashMatchesWorkerNode","Output":"--- PASS: TestHashMatchesWorkerNode (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716168935-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashMatchesWorkerNode","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716171495-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRoundsRehashTheHexDigest"}
+{"Time":"2026-12-11T12:07:10.716172888-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRoundsRehashTheHexDigest","Output":"=== RUN   TestHashRoundsRehashTheHexDigest\n"}
+{"Time":"2026-12-11T12:07:10.716179088-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRoundsRehashTheHexDigest","Output":"--- PASS: TestHashRoundsRehashTheHexDigest (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716181046-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRoundsRehashTheHexDigest","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716182539-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashEmptyString"}
+{"Time":"2026-12-11T12:07:10.716184014-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashEmptyString","Output":"=== RUN   TestHashEmptyString\n"}
+{"Time":"2026-12-11T12:07:10.716189191-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashEmptyString","Output":"--- PASS: TestHashEmptyString (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716190839-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashEmptyString","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716192505-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRejectsBadInput"}
+{"Time":"2026-12-11T12:07:10.716193839-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRejectsBadInput","Output":"=== RUN   TestHashRejectsBadInput\n"}
+{"Time":"2026-12-11T12:07:10.716228278-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRejectsBadInput","Output":"--- PASS: TestHashRejectsBadInput (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716231091-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHashRejectsBadInput","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716232717-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestEchoReturnsInputUnchanged"}
+{"Time":"2026-12-11T12:07:10.716234128-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestEchoReturnsInputUnchanged","Output":"=== RUN   TestEchoReturnsInputUnchanged\n"}
+{"Time":"2026-12-11T12:07:10.716311818-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestEchoReturnsInputUnchanged","Output":"--- PASS: TestEchoReturnsInputUnchanged (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716314358-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestEchoReturnsInputUnchanged","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716316912-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadUnmarshal"}
+{"Time":"2026-12-11T12:07:10.716318427-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadUnmarshal","Output":"=== RUN   TestTaskPayloadUnmarshal\n"}
+{"Time":"2026-12-11T12:07:10.716322528-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadUnmarshal","Output":"--- PASS: TestTaskPayloadUnmarshal (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716327019-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadUnmarshal","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716330451-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadWithoutSpec"}
+{"Time":"2026-12-11T12:07:10.716332308-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadWithoutSpec","Output":"=== RUN   TestTaskPayloadWithoutSpec\n"}
+{"Time":"2026-12-11T12:07:10.716434804-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadWithoutSpec","Output":"--- PASS: TestTaskPayloadWithoutSpec (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716437594-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadWithoutSpec","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716439318-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadInvalidJSON"}
+{"Time":"2026-12-11T12:07:10.716440898-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadInvalidJSON","Output":"=== RUN   TestTaskPayloadInvalidJSON\n"}
+{"Time":"2026-12-11T12:07:10.716443112-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadInvalidJSON","Output":"--- PASS: TestTaskPayloadInvalidJSON (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716444672-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskPayloadInvalidJSON","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.71644646-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskStartedEventJSON"}
+{"Time":"2026-12-11T12:07:10.716448226-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskStartedEventJSON","Output":"=== RUN   TestTaskStartedEventJSON\n"}
+{"Time":"2026-12-11T12:07:10.71647812-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskStartedEventJSON","Output":"--- PASS: TestTaskStartedEventJSON (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716528826-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskStartedEventJSON","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716531111-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventJSON"}
+{"Time":"2026-12-11T12:07:10.716532809-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventJSON","Output":"=== RUN   TestTaskCompletedEventJSON\n"}
+{"Time":"2026-12-11T12:07:10.716567732-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventJSON","Output":"--- PASS: TestTaskCompletedEventJSON (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716614756-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventJSON","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716617207-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventOmitsEmptyResult"}
+{"Time":"2026-12-11T12:07:10.716618738-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventOmitsEmptyResult","Output":"=== RUN   TestTaskCompletedEventOmitsEmptyResult\n"}
+{"Time":"2026-12-11T12:07:10.716620538-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventOmitsEmptyResult","Output":"--- PASS: TestTaskCompletedEventOmitsEmptyResult (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716622165-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskCompletedEventOmitsEmptyResult","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716623545-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskFailedEventJSON"}
+{"Time":"2026-12-11T12:07:10.71662622-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskFailedEventJSON","Output":"=== RUN   TestTaskFailedEventJSON\n"}
+{"Time":"2026-12-11T12:07:10.716667678-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskFailedEventJSON","Output":"--- PASS: TestTaskFailedEventJSON (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716707729-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskFailedEventJSON","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716710112-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestOccurredAtMatchesJavaScriptISOFormat"}
+{"Time":"2026-12-11T12:07:10.716711677-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestOccurredAtMatchesJavaScriptISOFormat","Output":"=== RUN   TestOccurredAtMatchesJavaScriptISOFormat\n"}
+{"Time":"2026-12-11T12:07:10.71675954-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestOccurredAtMatchesJavaScriptISOFormat","Output":"--- PASS: TestOccurredAtMatchesJavaScriptISOFormat (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716800807-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestOccurredAtMatchesJavaScriptISOFormat","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.71680326-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNewTaskCompletedFloorsNegativeDuration"}
+{"Time":"2026-12-11T12:07:10.716804605-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNewTaskCompletedFloorsNegativeDuration","Output":"=== RUN   TestNewTaskCompletedFloorsNegativeDuration\n"}
+{"Time":"2026-12-11T12:07:10.716807997-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNewTaskCompletedFloorsNegativeDuration","Output":"--- PASS: TestNewTaskCompletedFloorsNegativeDuration (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716809518-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestNewTaskCompletedFloorsNegativeDuration","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716811779-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultUsesResultsSubject"}
+{"Time":"2026-12-11T12:07:10.716812894-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultUsesResultsSubject","Output":"=== RUN   TestPublishResultUsesResultsSubject\n"}
+{"Time":"2026-12-11T12:07:10.716814403-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultUsesResultsSubject","Output":"--- PASS: TestPublishResultUsesResultsSubject (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716815976-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultUsesResultsSubject","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716817005-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultSurvivesTransportError"}
+{"Time":"2026-12-11T12:07:10.716818114-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultSurvivesTransportError","Output":"=== RUN   TestPublishResultSurvivesTransportError\n"}
+{"Time":"2026-12-11T12:07:10.716958787-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultSurvivesTransportError","Output":"2026/12/11 12:07:10 [worker-go] failed to publish TaskFailedEvent — connection closed\n"}
+{"Time":"2026-12-11T12:07:10.716963302-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultSurvivesTransportError","Output":"--- PASS: TestPublishResultSurvivesTransportError (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716967564-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestPublishResultSurvivesTransportError","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716968962-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted"}
+{"Time":"2026-12-11T12:07:10.716970153-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted","Output":"=== RUN   TestHandleTaskPublishesStartedThenCompleted\n"}
+{"Time":"2026-12-11T12:07:10.716971819-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted","Output":"2026/12/11 12:07:10 [worker-go] wf-001/task-001 starting — kind=\"echo\"\n"}
+{"Time":"2026-12-11T12:07:10.716974371-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted","Output":"2026/12/11 12:07:10 [worker-go] wf-001/task-001 completed in 0ms — {\"message\":\"hi\"}\n"}
+{"Time":"2026-12-11T12:07:10.716990141-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted","Output":"--- PASS: TestHandleTaskPublishesStartedThenCompleted (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.716993783-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesStartedThenCompleted","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.716995311-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind"}
+{"Time":"2026-12-11T12:07:10.716997016-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind","Output":"=== RUN   TestHandleTaskPublishesFailureForUnknownKind\n"}
+{"Time":"2026-12-11T12:07:10.717028893-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind","Output":"2026/12/11 12:07:10 [worker-go] wf-001/task-001 starting — kind=\"definitely-not-a-handler\"\n"}
+{"Time":"2026-12-11T12:07:10.717080679-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind","Output":"2026/12/11 12:07:10 [worker-go] wf-001/task-001 failed after 0ms — no handler registered for task kind \"definitely-not-a-handler\"; this worker knows: [echo hash noop sleep]\n"}
+{"Time":"2026-12-11T12:07:10.717084103-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind","Output":"--- PASS: TestHandleTaskPublishesFailureForUnknownKind (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717102505-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesFailureForUnknownKind","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717104951-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesOnlyFailureWhenSpecMissing"}
+{"Time":"2026-12-11T12:07:10.717106577-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesOnlyFailureWhenSpecMissing","Output":"=== RUN   TestHandleTaskPublishesOnlyFailureWhenSpecMissing\n"}
+{"Time":"2026-12-11T12:07:10.717109202-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesOnlyFailureWhenSpecMissing","Output":"2026/12/11 12:07:10 [worker-go] wf-001/task-001 \"specless\" task carries no spec — cannot execute. Submit tasks with spec: {kind, input}; this worker knows echo, hash, noop, sleep.\n"}
+{"Time":"2026-12-11T12:07:10.717165049-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesOnlyFailureWhenSpecMissing","Output":"--- PASS: TestHandleTaskPublishesOnlyFailureWhenSpecMissing (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717186134-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestHandleTaskPublishesOnlyFailureWhenSpecMissing","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717188551-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskSubject"}
+{"Time":"2026-12-11T12:07:10.717189866-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskSubject","Output":"=== RUN   TestTaskSubject\n"}
+{"Time":"2026-12-11T12:07:10.717192531-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskSubject","Output":"--- PASS: TestTaskSubject (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717194659-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskSubject","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717195776-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskQueueGroup"}
+{"Time":"2026-12-11T12:07:10.717197031-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskQueueGroup","Output":"=== RUN   TestTaskQueueGroup\n"}
+{"Time":"2026-12-11T12:07:10.717199098-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskQueueGroup","Output":"--- PASS: TestTaskQueueGroup (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717200887-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestTaskQueueGroup","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717201923-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubscribedHints"}
+{"Time":"2026-12-11T12:07:10.717202996-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubscribedHints","Output":"=== RUN   TestSubscribedHints\n"}
+{"Time":"2026-12-11T12:07:10.717206579-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubscribedHints","Output":"--- PASS: TestSubscribedHints (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717208331-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubscribedHints","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717209389-06:00","Action":"run","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubjectRootsAreDistinct"}
+{"Time":"2026-12-11T12:07:10.717211997-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubjectRootsAreDistinct","Output":"=== RUN   TestSubjectRootsAreDistinct\n"}
+{"Time":"2026-12-11T12:07:10.717215098-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubjectRootsAreDistinct","Output":"--- PASS: TestSubjectRootsAreDistinct (0.00s)\n"}
+{"Time":"2026-12-11T12:07:10.717278268-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Test":"TestSubjectRootsAreDistinct","Elapsed":0}
+{"Time":"2026-12-11T12:07:10.717287677-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Output":"PASS\n"}
+{"Time":"2026-12-11T12:07:10.717585072-06:00","Action":"output","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Output":"ok  \tgithub.com/pranayakhadgi/wyrd/worker-go/cmd/worker\t0.008s\n"}
+{"Time":"2026-12-11T12:07:10.717596883-06:00","Action":"pass","Package":"github.com/pranayakhadgi/wyrd/worker-go/cmd/worker","Elapsed":0.009}

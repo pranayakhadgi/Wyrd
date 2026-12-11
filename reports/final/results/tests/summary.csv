@@ -1,0 +1,15 @@
+ref,package,pass,fail,skip,notes
+5b34497,@wyrd/event-schemas,29,0,0,vitest; CI=1 pnpm test
+5b34497,@wyrd/orchestrator,44,0,0,vitest; pg and nats mocked (no live services needed or used)
+5b34497,@wyrd/worker-node,33,0,0,vitest
+5b34497,@wyrd/wyrd-zero,0,0,0,CI=1: vitest.config.ts excludes all files (no test files; spec stubs). Without CI: 31 fail / 0 pass (red by design; tests/5b34497.wyrd-zero-noCI.log)
+5b34497,worker-go (go test; nats.go stubbed),28,0,0,real `go test ./...` UNAVAILABLE: go.sum missing and proxy.golang.org blocked (HTTP 403); ran in temp copy with compile-only nats.go stub via replace; tests use fakes
+5b34497,worker-go (go vet; nats.go stubbed),,,,exit 0; real go vet unavailable for same reason
+phase1-d5a24c4,@wyrd/event-schemas,29,0,0,vitest; CI=1 pnpm test
+phase1-d5a24c4,@wyrd/orchestrator,150,0,0,12 files; pg/nats mocked; ECONNREFUSED lines in log are simulated in migrate tests
+phase1-d5a24c4,@wyrd/worker-node,37,0,0,vitest
+phase1-d5a24c4,@wyrd/wyrd-zero,31,0,0,implemented; no CI exclusion
+phase1-d5a24c4,@wyrd/bench,13,0,0,vitest
+phase1-d5a24c4,@wyrd/viewer,2,0,0,vitest
+phase1-d5a24c4,worker-go (go test; nats.go stubbed),30,0,0,same caveat as above
+phase1-d5a24c4,worker-go (go vet; nats.go stubbed),,,,exit 0
