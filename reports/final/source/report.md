@@ -221,7 +221,7 @@ The broader value of the work is a readable example of event-sourced orchestrati
 ### A. Repository and evidence
 
 - Public repository: https://github.com/pranayakhadgi/Wyrd
-- Main branch at submission: commit fb171ad (merge of pull request #3, which contains commits up to d5a24c4).
+- Code evaluated: main at commit fb171ad (merge of pull request #3, commits up to d5a24c4); the report files were added in the next commit.
 - CI run on main, both jobs passing: https://github.com/pranayakhadgi/Wyrd/actions/runs/48844018158
 - Evidence folder: https://github.com/pranayakhadgi/Wyrd/tree/main/reports/final (added with this report)
 - facts.md: implementation inventory with file paths, line numbers and commit hashes.
